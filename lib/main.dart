@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
-import 'services/ad_service.dart';
 
 void main() {
   // Render Flutter UI first. Native services are optional and must never
@@ -22,11 +21,8 @@ void main() {
   };
 
   runApp(const MediaPlayerApp());
-  // Delay optional ad SDK startup until the app has been visible for a while.
-  // Ad failures must never interfere with the initial screen or media library.
-  Future<void>.delayed(const Duration(seconds: 10), () {
-    AdService.instance.initialize();
-  });
+  // AdMob is intentionally not initialized during launch while Android
+  // device startup stability is being verified. Ads can be re-enabled later.
 }
 
 class MediaPlayerApp extends StatelessWidget {
