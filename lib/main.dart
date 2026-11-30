@@ -6,8 +6,17 @@ import 'screens/home_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // A failure in an optional platform service must not prevent the player UI
-  // from starting. Keep startup resilient and report the failure in logcat.
+  // Render the player immediately; optional platform services must not hold
+  // the first frame hostage or leave the user with a blank launch screen.
+  runApp(const MediaPlayerApp());
+
+  await Future.wait<void>([
+    _initializeBackgroundAudio(),
+    _initializeAds(),
+  ]);
+}
+
+Future<void> _initializeBackgroundAudio() async {
   try {
     await JustAudioBackground.init(
       androidNotificationChannelId: 'com.example.media_player.audio',
@@ -18,15 +27,15 @@ Future<void> main() async {
     debugPrint('Background audio initialization failed: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
+}
 
+Future<void> _initializeAds() async {
   try {
     await MobileAds.instance.initialize();
   } catch (error, stackTrace) {
     debugPrint('AdMob initialization failed: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
-
-  runApp(const MediaPlayerApp());
 }
 
 class MediaPlayerApp extends StatelessWidget {
