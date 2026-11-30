@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import '../models/local_media.dart';
+import '../services/ad_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -275,7 +276,10 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 8),
       Expanded(child: _tab == 0 ? _musicView() : _tab == 1 ? _videoView() : _libraryView()),
     ]),
-    bottomNavigationBar: _songIndex >= 0 ? _miniPlayer() : null,
+    bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+      const AdMobBanner(),
+      if (_songIndex >= 0) _miniPlayer(),
+    ]),
   );
 
   Widget _header(String title, String subtitle, IconData icon) => Padding(
