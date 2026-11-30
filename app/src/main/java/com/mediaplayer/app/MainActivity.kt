@@ -476,7 +476,10 @@ private fun MediaPlayerApp(
                         },
                         confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Kapat") } })
                 }
-                if (canRequestAds && current?.isVideo != true) {\n                    AdMobBanner()\n                }\n                if (showPlaylistDialog) {
+                if (canRequestAds && current?.isVideo != true) {
+                    AdMobBanner()
+                }
+                if (showPlaylistDialog) {
                     val lists = store.playlists()
                     AlertDialog(onDismissRequest = { showPlaylistDialog = false; playlistTargets = emptyList() },
                         title = { Text("Çalma listeleri") },
@@ -590,7 +593,7 @@ private fun AdMobBanner() {
     } else {
         "ca-app-pub-6649630139538487/6150393141"
     }
-    val adView = remember(context) {
+    val adView = remember(context, configuration.screenWidthDp) {
         AdView(context).apply {
             this.adUnitId = adUnitId
             setAdSize(
