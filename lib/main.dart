@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
+import 'services/ad_service.dart';
 
 void main() {
   // Render Flutter UI first. Native services are optional and must never
@@ -21,6 +22,8 @@ void main() {
   };
 
   runApp(const MediaPlayerApp());
+  // Advertising initialization must never block the first Flutter frame.
+  AdService.instance.initialize();
 }
 
 class MediaPlayerApp extends StatelessWidget {
