@@ -81,29 +81,6 @@ jobs:
           class MainActivity : FlutterActivity()
           ''')
           PY
-      - name: Configure AdMob application ID
-        env:
-          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
-        run: |
-          python3 - <<'PY'
-          import os, xml.etree.ElementTree as ET
-          from pathlib import Path
-          p = Path('android/app/src/main/AndroidManifest.xml')
-          ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
-          ns = '{http://schemas.android.com/apk/res/android}'
-          tree = ET.parse(p)
-          app = tree.getroot().find('application')
-          if app is None:
-              raise SystemExit('Missing application element')
-          app_id = os.environ.get('ADMOB_APP_ID') or 'ca-app-pub-3940256099942544~3347511713'
-          meta = next((x for x in app.findall('meta-data') if x.get(ns+'name') == 'com.google.android.gms.ads.APPLICATION_ID'), None)
-          if meta is None:
-              meta = ET.SubElement(app, 'meta-data')
-              meta.set(ns+'name', 'com.google.android.gms.ads.APPLICATION_ID')
-          meta.set(ns+'value', app_id)
-          tree.write(p, encoding='utf-8', xml_declaration=True)
-          print('Configured AdMob app ID (test ID if secret is absent).')
-          PY
       - name: Set Android compile SDK to 36
         run: |
           python3 - <<'PY'
