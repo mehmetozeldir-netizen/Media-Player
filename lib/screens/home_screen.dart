@@ -12,7 +12,8 @@ import '../models/local_media.dart';
 import '../widgets/ad_banner.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.adsEnabled = false});
+  final bool adsEnabled;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -299,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (_songIndex >= 0) _miniPlayer(),
-        const AdBanner(),
+        if (widget.adsEnabled) const AdBanner(),
       ],
     ),
   );
