@@ -10,21 +10,11 @@ dependencies:
   cupertino_icons: ^1.0.8
   file_picker: ^10.3.10
   just_audio: ^0.9.42
-  just_audio_background: ^0.0.1-beta.17
-  permission_handler: ^12.0.1
   video_player: ^2.9.2
   shared_preferences: ^2.3.3
-  google_mobile_ads: ^9.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
 flutter:
   uses-material-design: true
-
-dependency_overrides:
-  audio_service:
-    git:
-      url: https://github.com/ryanheise/audio_service.git
-      ref: 7b0cd0069bd0488466fb1c6e6ab5c8045e4d2911
-      path: audio_service
