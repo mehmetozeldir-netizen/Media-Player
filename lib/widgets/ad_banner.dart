@@ -45,7 +45,14 @@ class _AdBannerState extends State<AdBanner> {
       ),
     );
     _banner = ad;
-    ad.load();
+    try {
+      ad.load();
+    } catch (error, stackTrace) {
+      debugPrint('Banner ad load failed; continuing without ads: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      ad.dispose();
+      _banner = null;
+    }
   }
 
   @override
