@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.ContentUris
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,12 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.MobileAds
+import com.google.android.ump.ConsentRequestParameters
+import com.google.android.ump.UserMessagingPlatform
 
 private data class LocalMedia(
     val id: Long,
@@ -57,9 +65,38 @@ private data class LocalMedia(
 )
 
 class MainActivity : ComponentActivity() {
+    private var canRequestAds by mutableStateOf(false)
+    private var privacyOptionsRequired by mutableStateOf(false)
+    private var adsInitialized = false
+    private lateinit var consentInformation: com.google.android.ump.ConsentInformation
+
+    private fun initializeAdsIfAllowed() {
+        if (!adsInitialized && consentInformation.canRequestAds()) {
+            adsInitialized = true
+            canRequestAds = true
+            MobileAds.initialize(this) {}
+        }
+    }
+
+    private fun showPrivacyOptions() {
+        UserMessagingPlatform.showPrivacyOptionsForm(this) {}
+    }
+
+    private fun showAppContent() {
+        setContent {
+            MediaPlayerApp(
+                hasPermission = hasMediaPermission(),
+                canRequestAds = canRequestAds,
+                privacyOptionsRequired = privacyOptionsRequired,
+                onShowPrivacyOptions = { showPrivacyOptions() },
+                onRequestPermission = { permissionLauncher.launch(requiredPermissions()) }
+            )
+        }
+    }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { setContent { MediaPlayerApp(hasPermission = hasMediaPermission()) } }
+    ) { showAppContent() }
 
     private fun requiredPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 33) {
         arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
@@ -71,15 +108,40 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MediaPlayerApp(hasPermission = hasMediaPermission(), onRequestPermission = {
-            permissionLauncher.launch(requiredPermissions())
-        }) }
+        showAppContent()
+
+        consentInformation = UserMessagingPlatform.getConsentInformation(this)
+        val consentParams = ConsentRequestParameters.Builder().build()
+        consentInformation.requestConsentInfoUpdate(
+            this,
+            consentParams,
+            {
+                privacyOptionsRequired =
+                    consentInformation.privacyOptionsRequirementStatus ==
+                        com.google.android.ump.ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+                UserMessagingPlatform.loadAndShowConsentFormIfRequired(this) {
+                    initializeAdsIfAllowed()
+                }
+            },
+            {
+                privacyOptionsRequired =
+                    consentInformation.privacyOptionsRequirementStatus ==
+                        com.google.android.ump.ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+                initializeAdsIfAllowed()
+            }
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Unit = {}) {
+private fun MediaPlayerApp(
+    hasPermission: Boolean,
+    canRequestAds: Boolean,
+    privacyOptionsRequired: Boolean,
+    onShowPrivacyOptions: () -> Unit,
+    onRequestPermission: () -> Unit = {}
+) {
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -401,10 +463,20 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                 }
                 if (showSettings) {
                     AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("Ayarlar ve uygulama bilgisi") },
-                        text = { Text("Media Player\nSürüm 1.0.0\n\nFavoriler, listeler ve oynatma geçmişi cihazında saklanır.") },
+                        text = {
+                            Column {
+                                Text("Media Player\\nSürüm 1.0.0\\n\\nFavoriler, listeler ve oynatma geçmişi cihazında saklanır.")
+                                if (privacyOptionsRequired) {
+                                    TextButton(onClick = {
+                                        showSettings = false
+                                        onShowPrivacyOptions()
+                                    }) { Text("Gizlilik seçenekleri") }
+                                }
+                            }
+                        },
                         confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Kapat") } })
                 }
-                if (showPlaylistDialog) {
+                if (canRequestAds && current?.isVideo != true) {\n                    AdMobBanner()\n                }\n                if (showPlaylistDialog) {
                     val lists = store.playlists()
                     AlertDialog(onDismissRequest = { showPlaylistDialog = false; playlistTargets = emptyList() },
                         title = { Text("Çalma listeleri") },
@@ -505,4 +577,33 @@ private enum class MediaSortMode(val label: String) {
     SIZE_ASC("Boyut: küçükten büyüğe"), SIZE_DESC("Boyut: büyükten küçüğe"),
     DATE_ASC("Eklenme: eskiden yeniye"), DATE_DESC("Eklenme: yeniden eskiye"),
     DURATION_ASC("Süre: kısadan uzuna"), DURATION_DESC("Süre: uzundan kısaya")
+}
+
+
+@Composable
+private fun AdMobBanner() {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    val adUnitId = if (isDebuggable) {
+        "ca-app-pub-3940256099942544/6300978111"
+    } else {
+        "ca-app-pub-6649630139538487/6150393141"
+    }
+    val adView = remember(context) {
+        AdView(context).apply {
+            this.adUnitId = adUnitId
+            setAdSize(
+                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+                    context,
+                    (configuration.screenWidthDp - 40).coerceAtLeast(320)
+                )
+            )
+        }
+    }
+    DisposableEffect(adView) {
+        adView.loadAd(AdRequest.Builder().build())
+        onDispose { adView.destroy() }
+    }
+    AndroidView(factory = { adView }, modifier = Modifier.fillMaxWidth())
 }
