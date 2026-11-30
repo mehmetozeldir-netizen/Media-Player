@@ -1,4 +1,4 @@
-# MEDIA PLAYER
+# Media Player
 
 Flutter tabanlı Android yerel medya oynatıcı projesi.
 
