@@ -19,19 +19,16 @@ Future<void> main() async {
     debugPrintStack(stackTrace: stackTrace);
   }
 
-  runApp(const MediaPlayerApp());
-
-  // Ads are optional and must not delay the first screen.
-  _initializeAds();
-}
-
-Future<void> _initializeAds() async {
+  // Initialize the ads SDK before AdBanner can request a banner.
+  // If the SDK is unavailable, continue without ads.
   try {
     await MobileAds.instance.initialize();
   } catch (error, stackTrace) {
-    debugPrint('AdMob initialization failed: $error');
+    debugPrint('AdMob initialization failed; continuing without ads: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
+
+  runApp(const MediaPlayerApp());
 }
 
 class MediaPlayerApp extends StatelessWidget {
