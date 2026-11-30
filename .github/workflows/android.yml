@@ -26,6 +26,8 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --project-name media_player .
+      - name: Set Android app label
+        run: sed -i 's/android:label="media_player"/android:label="Media Player"/' android/app/src/main/AndroidManifest.xml
       - name: Install packages
         run: flutter pub get
       - name: Analyze
