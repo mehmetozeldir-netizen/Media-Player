@@ -36,11 +36,15 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _restoreLastFiles();
-    _scanMedia();
+    _initializeLibrary();
     _audio.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed && _repeat == LoopMode.off) _playNext();
     });
+  }
+
+  Future<void> _initializeLibrary() async {
+    await _restoreLastFiles();
+    await _scanMedia();
   }
 
   Future<void> _restoreLastFiles() async {
