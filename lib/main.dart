@@ -22,8 +22,11 @@ void main() {
   };
 
   runApp(const MediaPlayerApp());
-  // Advertising initialization must never block the first Flutter frame.
-  AdService.instance.initialize();
+  // Delay optional ad SDK startup until the app has been visible for a while.
+  // Ad failures must never interfere with the initial screen or media library.
+  Future<void>.delayed(const Duration(seconds: 10), () {
+    AdService.instance.initialize();
+  });
 }
 
 class MediaPlayerApp extends StatelessWidget {
