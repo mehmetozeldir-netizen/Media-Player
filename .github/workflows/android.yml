@@ -40,12 +40,14 @@ jobs:
           if app is None:
               raise SystemExit('AndroidManifest.xml has no application element')
           app_id = 'ca-app-pub-6649630139538487~9127910276'
-          existing = app.find("meta-data[@{}name='com.google.android.gms.ads.APPLICATION_ID']".format(ns))
+          existing = next((item for item in app.findall('meta-data')
+                           if item.get(ns + 'name') == 'com.google.android.gms.ads.APPLICATION_ID'), None)
           if existing is None:
               existing = ET.SubElement(app, 'meta-data')
           existing.set(ns + 'name', 'com.google.android.gms.ads.APPLICATION_ID')
           existing.set(ns + 'value', app_id)
-          internet = root.find("uses-permission[@{}name='android.permission.INTERNET']".format(ns))
+          internet = next((item for item in root.findall('uses-permission')
+                           if item.get(ns + 'name') == 'android.permission.INTERNET'), None)
           if internet is None:
               internet = ET.Element('uses-permission')
               internet.set(ns + 'name', 'android.permission.INTERNET')
