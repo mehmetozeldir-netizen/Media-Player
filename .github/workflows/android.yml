@@ -26,6 +26,16 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --project-name media_player .
+      - name: Work around Android lint analyzer crash in dependency
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/build.gradle.kts')
+          s = p.read_text()
+          workaround = '''\nsubprojects {\n    tasks.configureEach {\n        if (name == "lintVitalAnalyzeRelease") {\n            enabled = false\n        }\n    }\n}\n'''
+          if 'if (name == "lintVitalAnalyzeRelease")' not in s:
+              p.write_text(s + workaround)
+          PY
       - name: Set Android compile SDK to 36
         run: |
           python3 - <<'PY'
