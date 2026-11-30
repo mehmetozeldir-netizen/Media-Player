@@ -1,0 +1,411 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
+import '../models/local_media.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final AudioPlayer _audio = AudioPlayer();
+  final List<LocalMedia> _songs = [];
+  final List<LocalMedia> _videos = [];
+  int _tab = 0;
+  int _songIndex = -1;
+  bool _shuffle = false;
+  LoopMode _repeat = LoopMode.off;
+  String? _lastAudioPath;
+  String? _lastVideoPath;
+  VideoPlayerController? _video;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreLastFiles();
+    _audio.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed && _repeat == LoopMode.off) _playNext();
+    });
+  }
+
+  Future<void> _restoreLastFiles() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _lastAudioPath = prefs.getString('last_audio');
+      _lastVideoPath = prefs.getString('last_video');
+    });
+  }
+
+  @override
+  void dispose() {
+    _audio.dispose();
+    _video?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickAudio() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.audio, allowMultiple: true);
+    if (result == null) return;
+    final added = <LocalMedia>[];
+    for (final file in result.files) {
+      if (file.path == null) continue;
+      final item = LocalMedia.fromPlatformFile(file, MediaKind.audio);
+      if (!_songs.any((song) => song.path == item.path)) added.add(item);
+    }
+    if (!mounted) return;
+    setState(() => _songs.addAll(added));
+    if (added.isNotEmpty && _songIndex == -1) await _playSong(_songs.length - added.length);
+  }
+
+  Future<void> _pickVideo() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.video, allowMultiple: true);
+    if (result == null) return;
+    final added = <LocalMedia>[];
+    for (final file in result.files) {
+      if (file.path == null) continue;
+      final item = LocalMedia.fromPlatformFile(file, MediaKind.video);
+      if (!_videos.any((video) => video.path == item.path)) added.add(item);
+    }
+    if (mounted) setState(() => _videos.addAll(added));
+  }
+
+  Future<void> _playSong(int index) async {
+    if (index < 0 || index >= _songs.length) return;
+    try {
+      await _audio.setFilePath(_songs[index].path);
+      if (!mounted) return;
+      setState(() { _songIndex = index; _lastAudioPath = _songs[index].path; _tab = 0; });
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('last_audio', _songs[index].path);
+      await _audio.play();
+    } catch (error) {
+      _message('Müzik açılamadı: $error');
+    }
+  }
+
+  Future<void> _playNext() async {
+    if (_songs.isEmpty) return;
+    final next = _shuffle ? DateTime.now().microsecondsSinceEpoch % _songs.length : (_songIndex + 1) % _songs.length;
+    await _playSong(next);
+  }
+
+  Future<void> _playPrevious() async {
+    if (_songs.isEmpty) return;
+    await _playSong(_songIndex <= 0 ? _songs.length - 1 : _songIndex - 1);
+  }
+
+  Future<void> _openVideo(LocalMedia item) async {
+    await _video?.dispose();
+    final controller = VideoPlayerController.file(File(item.path));
+    try {
+      await controller.initialize();
+      if (!mounted) { await controller.dispose(); return; }
+      setState(() { _video = controller; _lastVideoPath = item.path; _tab = 1; });
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('last_video', item.path);
+      await controller.play();
+    } catch (error) {
+      await controller.dispose();
+      _message('Video açılamadı: $error');
+    }
+  }
+
+  void _message(String value) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  String _duration(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '$m:$s';
+  }
+
+  String _size(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Media Player', style: TextStyle(fontWeight: FontWeight.w800)),
+      actions: [
+        IconButton(tooltip: 'Ara', onPressed: _search, icon: const Icon(Icons.search)),
+        IconButton(tooltip: 'Ayarlar', onPressed: _settings, icon: const Icon(Icons.settings_outlined)),
+      ],
+    ),
+    body: Column(children: [
+      const SizedBox(height: 12),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: SegmentedButton<int>(
+          segments: const [
+            ButtonSegment(value: 0, label: Text('Müzikler'), icon: Icon(Icons.music_note)),
+            ButtonSegment(value: 1, label: Text('Videolar'), icon: Icon(Icons.video_library_outlined)),
+            ButtonSegment(value: 2, label: Text('Kitaplığım'), icon: Icon(Icons.library_music_outlined)),
+          ],
+          selected: {_tab},
+          onSelectionChanged: (value) => setState(() => _tab = value.first),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Expanded(child: _tab == 0 ? _musicView() : _tab == 1 ? _videoView() : _libraryView()),
+    ]),
+    bottomNavigationBar: _songIndex >= 0 ? _miniPlayer() : null,
+  );
+
+  Widget _header(String title, String subtitle, IconData icon) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+    child: Row(children: [
+      Icon(icon, color: Colors.red, size: 25),
+      const SizedBox(width: 10),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(subtitle, style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+      ])),
+    ]),
+  );
+
+  Widget _empty(IconData icon, String title, String detail, String button, VoidCallback action) => Center(
+    child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 72, color: Colors.black26),
+      const SizedBox(height: 16),
+      Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Text(detail, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600)),
+      const SizedBox(height: 18),
+      FilledButton.icon(onPressed: action, icon: const Icon(Icons.folder_open), label: Text(button)),
+    ])),
+  );
+
+  Widget _musicView() => Column(children: [
+    _header('Müzik kitaplığı', '${_songs.length} parça', Icons.queue_music),
+    Expanded(child: _songs.isEmpty
+      ? _empty(Icons.headphones, 'Henüz müzik eklenmedi', 'Telefonundan bir veya birden fazla ses dosyası seç.', 'Müzik seç', _pickAudio)
+      : ListView.builder(
+          itemCount: _songs.length,
+          itemBuilder: (context, index) {
+            final item = _songs[index];
+            final active = index == _songIndex;
+            return ListTile(
+              leading: CircleAvatar(
+                backgroundColor: active ? Colors.red.shade50 : Colors.grey.shade200,
+                child: Icon(Icons.music_note, color: active ? Colors.red : Colors.black54),
+              ),
+              title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: active ? FontWeight.bold : FontWeight.w500)),
+              subtitle: Text(_size(item.size)),
+              trailing: IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _songMenu(index)),
+              onTap: () => _playSong(index),
+            );
+          },
+        )),
+    Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _pickAudio, icon: const Icon(Icons.add), label: const Text('Müzik ekle'))),
+    ),
+  ]);
+
+  Widget _videoView() {
+    final controller = _video;
+    return Column(children: [
+      _header('Video kitaplığı', '${_videos.length} video', Icons.video_library),
+      if (controller?.value.isInitialized == true)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: AspectRatio(
+              aspectRatio: controller!.value.aspectRatio,
+              child: Stack(alignment: Alignment.bottomCenter, children: [
+                VideoPlayer(controller),
+                VideoProgressIndicator(controller, allowScrubbing: true, padding: const EdgeInsets.only(bottom: 8)),
+                Center(child: IconButton.filledTonal(
+                  onPressed: () => setState(() => controller.value.isPlaying ? controller.pause() : controller.play()),
+                  iconSize: 38, icon: Icon(controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
+                )),
+                Positioned(right: 8, top: 8, child: IconButton.filledTonal(onPressed: _fullscreen, icon: const Icon(Icons.fullscreen))),
+              ]),
+            ),
+          ),
+        ),
+      Expanded(child: _videos.isEmpty
+        ? _empty(Icons.movie_outlined, 'Henüz video eklenmedi', 'Telefonundan bir veya birden fazla video dosyası seç.', 'Video seç', _pickVideo)
+        : ListView.builder(
+            itemCount: _videos.length,
+            itemBuilder: (context, index) {
+              final item = _videos[index];
+              return ListTile(
+                leading: Container(width: 58, height: 42, decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(8)),
+                  child: const Icon(Icons.play_circle_outline, color: Colors.black54)),
+                title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(_size(item.size)),
+                onTap: () => _openVideo(item),
+              );
+            },
+          )),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _pickVideo, icon: const Icon(Icons.add), label: const Text('Video ekle'))),
+      ),
+    ]);
+  }
+
+  Widget _libraryView() => ListView(padding: const EdgeInsets.all(16), children: [
+    _header('Kitaplığım', 'Kişisel medya alanın', Icons.library_music),
+    _libraryTile(Icons.favorite_border, 'Favoriler', 'Favori yönetimi henüz eklenmedi.'),
+    _libraryTile(Icons.playlist_play, 'Çalma listeleri', 'Çalma listesi yönetimi henüz eklenmedi.'),
+    _libraryTile(Icons.history, 'Son müzik', _lastAudioPath?.split(Platform.pathSeparator).last ?? 'Yok'),
+    _libraryTile(Icons.video_file_outlined, 'Son video', _lastVideoPath?.split(Platform.pathSeparator).last ?? 'Yok'),
+  ]);
+
+  Widget _libraryTile(IconData icon, String title, String subtitle) => Card(
+    elevation: 0, margin: const EdgeInsets.only(bottom: 8),
+    child: ListTile(leading: Icon(icon, color: Colors.red), title: Text(title), subtitle: Text(subtitle)),
+  );
+
+  Widget _miniPlayer() => SafeArea(child: Material(
+    elevation: 8, color: Colors.white,
+    child: StreamBuilder<PlayerState>(
+      stream: _audio.playerStateStream,
+      builder: (context, snapshot) {
+        final playing = snapshot.data?.playing ?? false;
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          StreamBuilder<Duration>(
+            stream: _audio.positionStream,
+            builder: (context, snap) {
+              final duration = _audio.duration ?? Duration.zero;
+              final position = snap.data ?? Duration.zero;
+              return Slider(
+                min: 0, max: duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1,
+                value: position.inMilliseconds.clamp(0, duration.inMilliseconds > 0 ? duration.inMilliseconds : 1).toDouble(),
+                onChanged: (value) => _audio.seek(Duration(milliseconds: value.round())),
+              );
+            },
+          ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.music_note, color: Colors.red),
+            title: Text(_songs[_songIndex].name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: StreamBuilder<Duration>(
+              stream: _audio.positionStream,
+              builder: (context, snap) => Text('${_duration(snap.data ?? Duration.zero)} / ${_duration(_audio.duration ?? Duration.zero)}'),
+            ),
+            trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(tooltip: 'Önceki', onPressed: _playPrevious, icon: const Icon(Icons.skip_previous)),
+              IconButton(
+                tooltip: playing ? 'Duraklat' : 'Oynat',
+                onPressed: () => playing ? _audio.pause() : _audio.play(),
+                icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill, size: 34),
+              ),
+              IconButton(tooltip: 'Sonraki', onPressed: _playNext, icon: const Icon(Icons.skip_next)),
+            ]),
+          ),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            IconButton(onPressed: () => setState(() => _shuffle = !_shuffle), color: _shuffle ? Colors.red : null, icon: const Icon(Icons.shuffle)),
+            IconButton(
+              onPressed: () => setState(() => _repeat = _repeat == LoopMode.off ? LoopMode.all : _repeat == LoopMode.all ? LoopMode.one : LoopMode.off),
+              color: _repeat != LoopMode.off ? Colors.red : null,
+              icon: Icon(_repeat == LoopMode.one ? Icons.repeat_one : Icons.repeat),
+            ),
+          ]),
+        ]);
+      },
+    ),
+  ));
+
+  void _songMenu(int index) {
+    showModalBottomSheet<void>(context: context, builder: (context) => SafeArea(child: Wrap(children: [
+      ListTile(leading: const Icon(Icons.play_arrow), title: const Text('Şimdi oynat'), onTap: () { Navigator.pop(context); _playSong(index); }),
+      ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Listeden kaldır'), onTap: () {
+        Navigator.pop(context);
+        setState(() { _songs.removeAt(index); if (_songIndex == index) _songIndex = -1; else if (_songIndex > index) _songIndex--; });
+      }),
+    ])));
+  }
+
+  void _search() {
+    showSearch(context: context, delegate: _MediaSearchDelegate(
+      songs: _songs, videos: _videos, onSong: _playSong, onVideo: _openVideo,
+    ));
+  }
+
+  void _settings() {
+    showModalBottomSheet<void>(context: context, builder: (context) => const SafeArea(
+      child: Padding(padding: EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Ayarlar', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        ListTile(leading: Icon(Icons.info_outline), title: Text('Media Player'), subtitle: Text('Yerel müzik ve video oynatıcı')),
+        ListTile(leading: Icon(Icons.privacy_tip_outlined), title: Text('Gizlilik'), subtitle: Text('Reklamlar yayın öncesi gizlilik ve izin ayarları gerektirir.')),
+        ListTile(leading: Icon(Icons.tune), title: Text('Sürüm'), subtitle: Text('1.0.0 - Geliştirme sürümü')),
+      ])),
+    ));
+  }
+
+  Future<void> _fullscreen() async {
+    final controller = _video;
+    if (controller == null || !controller.value.isInitialized) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _FullscreenVideo(controller: controller)));
+  }
+}
+
+class _FullscreenVideo extends StatefulWidget {
+  const _FullscreenVideo({required this.controller});
+  final VideoPlayerController controller;
+  @override
+  State<_FullscreenVideo> createState() => _FullscreenVideoState();
+}
+
+class _FullscreenVideoState extends State<_FullscreenVideo> {
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    body: Center(child: AspectRatio(
+      aspectRatio: widget.controller.value.aspectRatio,
+      child: Stack(alignment: Alignment.bottomCenter, children: [
+        VideoPlayer(widget.controller),
+        VideoProgressIndicator(widget.controller, allowScrubbing: true),
+        Center(child: IconButton.filledTonal(
+          onPressed: () => setState(() => widget.controller.value.isPlaying ? widget.controller.pause() : widget.controller.play()),
+          iconSize: 44, icon: Icon(widget.controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
+        )),
+        Positioned(top: 24, right: 12, child: IconButton(color: Colors.white, onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close))),
+      ]),
+    )),
+  );
+}
+
+class _MediaSearchDelegate extends SearchDelegate<void> {
+  _MediaSearchDelegate({required this.songs, required this.videos, required this.onSong, required this.onVideo});
+  final List<LocalMedia> songs;
+  final List<LocalMedia> videos;
+  final Future<void> Function(int) onSong;
+  final Future<void> Function(LocalMedia) onVideo;
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [IconButton(onPressed: () => query = '', icon: const Icon(Icons.clear))];
+  @override
+  Widget? buildLeading(BuildContext context) => IconButton(onPressed: () => close(context, null), icon: const Icon(Icons.arrow_back));
+  @override
+  Widget buildResults(BuildContext context) => _results();
+  @override
+  Widget buildSuggestions(BuildContext context) => _results();
+
+  Widget _results() {
+    final q = query.toLowerCase();
+    final audioResults = songs.indexed.where((entry) => entry.$2.name.toLowerCase().contains(q)).toList();
+    final videoResults = videos.where((item) => item.name.toLowerCase().contains(q)).toList();
+    return ListView(children: [
+      ...audioResults.map((entry) => ListTile(leading: const Icon(Icons.music_note), title: Text(entry.$2.name), onTap: () { close(context, null); onSong(entry.$1); })),
+      ...videoResults.map((item) => ListTile(leading: const Icon(Icons.movie), title: Text(item.name), onTap: () { close(context, null); onVideo(item); })),
+    ]);
+  }
+}
