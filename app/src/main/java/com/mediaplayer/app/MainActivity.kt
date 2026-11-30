@@ -213,7 +213,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                 }
                 current?.let { playing ->
                     if (playing.isVideo) {
-                        AndroidView(factory = { PlayerView(it).apply { player = player; useController = true } },
+                        AndroidView(factory = { viewContext -> PlayerView(viewContext).also { view -> view.player = player; view.useController = true } },
                             modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)))
                     } else {
                         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(17.dp))
