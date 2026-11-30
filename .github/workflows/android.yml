@@ -36,6 +36,105 @@ jobs:
           if 'if (name == "lintVitalAnalyzeRelease")' not in s:
               p.write_text(s + workaround)
           PY
+
+      - name: Configure native media scanner and background audio service
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
+          ns = '{http://schemas.android.com/apk/res/android}'
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          for name, max_sdk in [
+              ('android.permission.READ_MEDIA_AUDIO', None),
+              ('android.permission.READ_MEDIA_VIDEO', None),
+              ('android.permission.READ_EXTERNAL_STORAGE', '32'),
+              ('android.permission.WAKE_LOCK', None),
+              ('android.permission.FOREGROUND_SERVICE', None),
+              ('android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', None),
+          ]:
+              if not any(x.get(ns+'name') == name for x in root.findall('uses-permission')):
+                  item = ET.SubElement(root, 'uses-permission')
+                  item.set(ns+'name', name)
+                  if max_sdk: item.set(ns+'maxSdkVersion', max_sdk)
+          app = root.find('application')
+          activity = app.find('activity')
+          if activity is None: raise SystemExit('Main activity not found')
+          activity.set(ns+'name', 'com.ryanheise.audioservice.AudioServiceActivity')
+          service = ET.SubElement(app, 'service', {
+              ns+'name': 'com.ryanheise.audioservice.AudioService',
+              ns+'foregroundServiceType': 'mediaPlayback',
+              ns+'exported': 'true',
+          })
+          intent = ET.SubElement(service, 'intent-filter')
+          ET.SubElement(intent, 'action', {ns+'name': 'android.media.browse.MediaBrowserService'})
+          receiver = ET.SubElement(app, 'receiver', {
+              ns+'name': 'com.ryanheise.audioservice.MediaButtonReceiver',
+              ns+'exported': 'true',
+          })
+          intent = ET.SubElement(receiver, 'intent-filter')
+          ET.SubElement(intent, 'action', {ns+'name': 'android.intent.action.MEDIA_BUTTON'})
+          tree.write(manifest, encoding='utf-8', xml_declaration=True)
+          kotlin = Path('android/app/src/main/kotlin/com/example/media_player/MainActivity.kt')
+          kotlin.parent.mkdir(parents=True, exist_ok=True)
+          kotlin.write_text(r'''package com.example.media_player
+          
+          import android.provider.MediaStore
+          import android.database.Cursor
+          import com.ryanheise.audioservice.AudioServiceActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          
+          class MainActivity : AudioServiceActivity() {
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "media_player/media_scan")
+                      .setMethodCallHandler { call, result ->
+                          if (call.method != "scanMedia") {
+                              result.notImplemented()
+                              return@setMethodCallHandler
+                          }
+                          try {
+                              val items = ArrayList<Map<String, Any>>()
+                              scan(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "audio", items)
+                              scan(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", items)
+                              result.success(items)
+                          } catch (e: Exception) {
+                              result.error("MEDIA_SCAN_FAILED", e.message, null)
+                          }
+                      }
+              }
+          
+              private fun scan(uri: android.net.Uri, kind: String, output: MutableList<Map<String, Any>>) {
+                  val projection = arrayOf(
+                      MediaStore.MediaColumns.DATA,
+                      MediaStore.MediaColumns.DISPLAY_NAME,
+                      MediaStore.MediaColumns.SIZE
+                  )
+                  val sort = MediaStore.MediaColumns.DISPLAY_NAME + " COLLATE NOCASE ASC"
+                  val cursor: Cursor? = contentResolver.query(uri, projection, null, null, sort)
+                  cursor?.use {
+                      val pathColumn = it.getColumnIndex(MediaStore.MediaColumns.DATA)
+                      val nameColumn = it.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                      val sizeColumn = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                      while (it.moveToNext()) {
+                          val path = if (pathColumn >= 0) it.getString(pathColumn) else null
+                          if (!path.isNullOrBlank()) {
+                              output.add(mapOf(
+                                  "path" to path,
+                                  "name" to (if (nameColumn >= 0) it.getString(nameColumn) ?: path.substringAfterLast('/') else path.substringAfterLast('/')),
+                                  "size" to (if (sizeColumn >= 0) it.getLong(sizeColumn).toInt() else 0),
+                                  "kind" to kind
+                              ))
+                          }
+                      }
+                  }
+              }
+          }
+          ''')
+          PY
       - name: Set Android compile SDK to 36
         run: |
           python3 - <<'PY'
