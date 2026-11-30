@@ -6,17 +6,8 @@ import 'screens/home_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Render the player immediately; optional platform services must not hold
-  // the first frame hostage or leave the user with a blank launch screen.
-  runApp(const MediaPlayerApp());
-
-  await Future.wait<void>([
-    _initializeBackgroundAudio(),
-    _initializeAds(),
-  ]);
-}
-
-Future<void> _initializeBackgroundAudio() async {
+  // Register the audio service before HomeScreen constructs AudioPlayer.
+  // A service initialization failure must not prevent the app from opening.
   try {
     await JustAudioBackground.init(
       androidNotificationChannelId: 'com.example.media_player.audio',
@@ -27,6 +18,11 @@ Future<void> _initializeBackgroundAudio() async {
     debugPrint('Background audio initialization failed: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
+
+  runApp(const MediaPlayerApp());
+
+  // Ads are optional and must not delay the first screen.
+  _initializeAds();
 }
 
 Future<void> _initializeAds() async {
