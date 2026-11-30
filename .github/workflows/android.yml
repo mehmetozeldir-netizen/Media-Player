@@ -37,7 +37,7 @@ jobs:
               p.write_text(s + workaround)
           PY
 
-      - name: Configure native media scanner and background audio service
+      - name: Configure plain Flutter activity without background service
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -47,92 +47,38 @@ jobs:
           ns = '{http://schemas.android.com/apk/res/android}'
           tree = ET.parse(manifest)
           root = tree.getroot()
-          for name, max_sdk in [
-              ('android.permission.READ_MEDIA_AUDIO', None),
-              ('android.permission.READ_MEDIA_VIDEO', None),
-              ('android.permission.READ_EXTERNAL_STORAGE', '32'),
-              ('android.permission.WAKE_LOCK', None),
-              ('android.permission.FOREGROUND_SERVICE', None),
-              ('android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', None),
-          ]:
-              if not any(x.get(ns+'name') == name for x in root.findall('uses-permission')):
-                  item = ET.SubElement(root, 'uses-permission')
-                  item.set(ns+'name', name)
-                  if max_sdk: item.set(ns+'maxSdkVersion', max_sdk)
+          # File picker uses Android's system document picker; broad media
+          # permissions and a MediaBrowser service are not required.
+          for permission in list(root.findall('uses-permission')):
+              name = permission.get(ns + 'name', '')
+              if name.startswith('android.permission.READ_MEDIA_') or name in {
+                  'android.permission.READ_EXTERNAL_STORAGE',
+                  'android.permission.WAKE_LOCK',
+                  'android.permission.FOREGROUND_SERVICE',
+                  'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+              }:
+                  root.remove(permission)
           app = root.find('application')
+          if app is None:
+              raise SystemExit('AndroidManifest.xml has no application element')
+          for child in list(app):
+              name = child.get(ns + 'name', '')
+              if child.tag in ('service', 'receiver') and (
+                  'AudioService' in name or 'MediaButtonReceiver' in name
+              ):
+                  app.remove(child)
           activity = app.find('activity')
-          if activity is None: raise SystemExit('Main activity not found')
-          activity.set(ns+'name', 'com.example.media_player.MainActivity')
-          service = ET.SubElement(app, 'service', {
-              ns+'name': 'com.ryanheise.audioservice.AudioService',
-              ns+'foregroundServiceType': 'mediaPlayback',
-              ns+'exported': 'true',
-          })
-          intent = ET.SubElement(service, 'intent-filter')
-          ET.SubElement(intent, 'action', {ns+'name': 'android.media.browse.MediaBrowserService'})
-          receiver = ET.SubElement(app, 'receiver', {
-              ns+'name': 'com.ryanheise.audioservice.MediaButtonReceiver',
-              ns+'exported': 'true',
-          })
-          intent = ET.SubElement(receiver, 'intent-filter')
-          ET.SubElement(intent, 'action', {ns+'name': 'android.intent.action.MEDIA_BUTTON'})
+          if activity is None:
+              raise SystemExit('Main activity not found')
+          activity.set(ns + 'name', 'com.example.media_player.MainActivity')
           tree.write(manifest, encoding='utf-8', xml_declaration=True)
           kotlin = Path('android/app/src/main/kotlin/com/example/media_player/MainActivity.kt')
           kotlin.parent.mkdir(parents=True, exist_ok=True)
-          kotlin.write_text(r'''package com.example.media_player
-          
-          import android.provider.MediaStore
-          import android.database.Cursor
-          import com.ryanheise.audioservice.AudioServiceActivity
-          import io.flutter.embedding.engine.FlutterEngine
-          import io.flutter.plugin.common.MethodChannel
-          
-          class MainActivity : AudioServiceActivity() {
-              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-                  super.configureFlutterEngine(flutterEngine)
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "media_player/media_scan")
-                      .setMethodCallHandler { call, result ->
-                          if (call.method != "scanMedia") {
-                              result.notImplemented()
-                              return@setMethodCallHandler
-                          }
-                          try {
-                              val items = ArrayList<Map<String, Any>>()
-                              scan(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "audio", items)
-                              scan(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", items)
-                              result.success(items)
-                          } catch (e: Exception) {
-                              result.error("MEDIA_SCAN_FAILED", e.message, null)
-                          }
-                      }
-              }
-          
-              private fun scan(uri: android.net.Uri, kind: String, output: MutableList<Map<String, Any>>) {
-                  val projection = arrayOf(
-                      MediaStore.MediaColumns.DATA,
-                      MediaStore.MediaColumns.DISPLAY_NAME,
-                      MediaStore.MediaColumns.SIZE
-                  )
-                  val sort = MediaStore.MediaColumns.DISPLAY_NAME + " COLLATE NOCASE ASC"
-                  val cursor: Cursor? = contentResolver.query(uri, projection, null, null, sort)
-                  cursor?.use {
-                      val pathColumn = it.getColumnIndex(MediaStore.MediaColumns.DATA)
-                      val nameColumn = it.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-                      val sizeColumn = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
-                      while (it.moveToNext()) {
-                          val path = if (pathColumn >= 0) it.getString(pathColumn) else null
-                          if (!path.isNullOrBlank()) {
-                              output.add(mapOf(
-                                  "path" to path,
-                                  "name" to (if (nameColumn >= 0) it.getString(nameColumn) ?: path.substringAfterLast('/') else path.substringAfterLast('/')),
-                                  "size" to (if (sizeColumn >= 0) it.getLong(sizeColumn).toInt() else 0),
-                                  "kind" to kind
-                              ))
-                          }
-                      }
-                  }
-              }
-          }
+          kotlin.write_text('''package com.example.media_player
+
+          import io.flutter.embedding.android.FlutterActivity
+
+          class MainActivity : FlutterActivity()
           ''')
           PY
       - name: Set Android compile SDK to 36
@@ -157,34 +103,6 @@ jobs:
               break
           else:
               raise SystemExit('Could not find Android Gradle file with Flutter compileSdk setting')
-          PY
-      - name: Configure AdMob Android application ID
-        run: |
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          manifest = Path('android/app/src/main/AndroidManifest.xml')
-          ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
-          ns = '{http://schemas.android.com/apk/res/android}'
-          tree = ET.parse(manifest)
-          root = tree.getroot()
-          app = root.find('application')
-          if app is None:
-              raise SystemExit('AndroidManifest.xml has no application element')
-          app_id = 'ca-app-pub-6649630139538487~9127910276'
-          existing = next((item for item in app.findall('meta-data')
-                           if item.get(ns + 'name') == 'com.google.android.gms.ads.APPLICATION_ID'), None)
-          if existing is None:
-              existing = ET.SubElement(app, 'meta-data')
-          existing.set(ns + 'name', 'com.google.android.gms.ads.APPLICATION_ID')
-          existing.set(ns + 'value', app_id)
-          internet = next((item for item in root.findall('uses-permission')
-                           if item.get(ns + 'name') == 'android.permission.INTERNET'), None)
-          if internet is None:
-              internet = ET.Element('uses-permission')
-              internet.set(ns + 'name', 'android.permission.INTERNET')
-              root.insert(0, internet)
-          tree.write(manifest, encoding='utf-8', xml_declaration=True)
           PY
       - name: Set Android app label
         run: sed -i 's/android:label="media_player"/android:label="Media Player"/' android/app/src/main/AndroidManifest.xml
