@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
@@ -17,6 +21,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final AudioPlayer _audio = AudioPlayer();
   final List<LocalMedia> _songs = [];
   final List<LocalMedia> _videos = [];
+  final Set<String> _favorites = <String>{};
+  final Map<String, List<String>> _playlists = <String, List<String>>{};
+  bool _isScanning = false;
+  static const MethodChannel _mediaChannel = MethodChannel('media_player/media_scan');
   int _tab = 0;
   int _songIndex = -1;
   bool _shuffle = false;
@@ -29,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _restoreLastFiles();
+    _scanMedia();
     _audio.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed && _repeat == LoopMode.off) _playNext();
     });
@@ -40,7 +49,15 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _lastAudioPath = prefs.getString('last_audio');
       _lastVideoPath = prefs.getString('last_video');
+      _favorites.addAll(prefs.getStringList('favorites') ?? <String>[]);
+      final raw = prefs.getString('playlists');
+      if (raw != null) { try { final decoded = jsonDecode(raw) as Map<String, dynamic>; _playlists.addAll(decoded.map((k, v) => MapEntry(k, List<String>.from(v as List)))); } catch (_) {} }
+      final rawSongs = prefs.getString('media_songs');
+      final rawVideos = prefs.getString('media_videos');
+      if (rawSongs != null) { try { _songs.addAll((jsonDecode(rawSongs) as List).map((e) => LocalMedia(name: e['name'] as String, path: e['path'] as String, kind: MediaKind.audio, size: e['size'] as int? ?? 0)).where((e) => File(e.path).existsSync())); } catch (_) {} }
+      if (rawVideos != null) { try { _videos.addAll((jsonDecode(rawVideos) as List).map((e) => LocalMedia(name: e['name'] as String, path: e['path'] as String, kind: MediaKind.video, size: e['size'] as int? ?? 0)).where((e) => File(e.path).existsSync())); } catch (_) {} }
     });
+    if (_lastAudioPath != null) { final i = _songs.indexWhere((e) => e.path == _lastAudioPath); if (i >= 0) { try { await _audio.setAudioSource(AudioSource.file(_songs[i].path, tag: MediaItem(id: _songs[i].path, title: _songs[i].name, album: 'Media Player'))); if (mounted) setState(() => _songIndex = i); } catch (_) {} } }
   }
 
   @override
@@ -61,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (!mounted) return;
     setState(() => _songs.addAll(added));
+    await _saveLibrary();
     if (added.isNotEmpty && _songIndex == -1) await _playSong(_songs.length - added.length);
   }
 
@@ -74,12 +92,13 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!_videos.any((video) => video.path == item.path)) added.add(item);
     }
     if (mounted) setState(() => _videos.addAll(added));
+    await _saveLibrary();
   }
 
   Future<void> _playSong(int index) async {
     if (index < 0 || index >= _songs.length) return;
     try {
-      await _audio.setFilePath(_songs[index].path);
+      await _audio.setAudioSource(AudioSource.file(_songs[index].path, tag: MediaItem(id: _songs[index].path, title: _songs[index].name, album: 'Media Player')));
       if (!mounted) return;
       setState(() { _songIndex = index; _lastAudioPath = _songs[index].path; _tab = 0; });
       final prefs = await SharedPreferences.getInstance();
@@ -121,6 +140,111 @@ class _HomeScreenState extends State<HomeScreen> {
       await controller.dispose();
       _message('Video açılamadı: $error');
     }
+  }
+
+
+  Future<void> _saveLibrary() async {
+    final prefs = await SharedPreferences.getInstance();
+    String encode(List<LocalMedia> list) => jsonEncode(list.map((e) => {'name': e.name, 'path': e.path, 'size': e.size}).toList());
+    await prefs.setString('media_songs', encode(_songs));
+    await prefs.setString('media_videos', encode(_videos));
+    await prefs.setStringList('favorites', _favorites.toList());
+    await prefs.setString('playlists', jsonEncode(_playlists));
+  }
+
+  Future<void> _scanMedia() async {
+    if (_isScanning) return;
+    if (mounted) setState(() => _isScanning = true);
+    try {
+      if (Platform.isAndroid) {
+        final a = await Permission.audio.request();
+        final v = await Permission.videos.request();
+        if (!a.isGranted && !v.isGranted) { _message('Medya taraması için erişim izni gerekli.'); return; }
+      }
+      final rows = await _mediaChannel.invokeMethod<List<dynamic>>('scanMedia');
+      if (rows == null) return;
+      final audio = <LocalMedia>[];
+      final video = <LocalMedia>[];
+      for (final row in rows) {
+        final data = Map<String, dynamic>.from(row as Map);
+        final path = data['path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        final kind = data['kind'] == 'video' ? MediaKind.video : MediaKind.audio;
+        final item = LocalMedia(name: data['name'] as String? ?? path.split(Platform.pathSeparator).last, path: path, kind: kind, size: data['size'] as int? ?? 0);
+        (kind == MediaKind.audio ? audio : video).add(item);
+      }
+      if (!mounted) return;
+      setState(() { _songs..clear()..addAll(audio); _videos..clear()..addAll(video); });
+      await _saveLibrary();
+      _message(audio.length.toString() + ' müzik ve ' + video.length.toString() + ' video bulundu.');
+    } on PlatformException catch (e) {
+      _message('Tarama hatası: ' + (e.message ?? e.code));
+    } catch (e) {
+      _message('Medya taraması başarısız: ' + e.toString());
+    } finally {
+      if (mounted) setState(() => _isScanning = false);
+    }
+  }
+
+  Future<void> _toggleFavorite(int index) async {
+    final path = _songs[index].path;
+    setState(() { if (!_favorites.add(path)) _favorites.remove(path); });
+    await _saveLibrary();
+  }
+
+  Future<void> _createPlaylist() async {
+    final c = TextEditingController();
+    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Yeni çalma listesi'),
+      content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Liste adı')),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal')), FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: const Text('Oluştur'))],
+    ));
+    c.dispose();
+    if (name == null || name.isEmpty || _playlists.containsKey(name)) return;
+    setState(() => _playlists[name] = <String>[]);
+    await _saveLibrary();
+  }
+
+  Future<void> _choosePlaylist(int index) async {
+    if (_playlists.isEmpty) { await _createPlaylist(); if (_playlists.isEmpty) return; }
+    final name = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('Çalma listesi seç'),
+      children: _playlists.keys.map((n) => SimpleDialogOption(onPressed: () => Navigator.pop(context, n), child: Text(n))).toList(),
+    ));
+    if (name == null) return;
+    setState(() { final list = _playlists[name]!; if (!list.contains(_songs[index].path)) list.add(_songs[index].path); });
+    await _saveLibrary();
+    _message('Çalma listesine eklendi.');
+  }
+
+  void _showFavorites() {
+    _showTrackList('Favoriler', _songs.where((e) => _favorites.contains(e.path)).toList());
+  }
+
+  void _showPlaylists() {
+    showModalBottomSheet<void>(context: context, builder: (context) => SafeArea(child: ListView(shrinkWrap: true, children: [
+      const ListTile(title: Text('Çalma listelerim')),
+      ..._playlists.entries.map((entry) => ListTile(
+        title: Text(entry.key), subtitle: Text(entry.value.length.toString() + ' parça'),
+        onTap: () { Navigator.pop(context); _showTrackList(entry.key, _songs.where((e) => entry.value.contains(e.path)).toList()); },
+        trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async { setState(() => _playlists.remove(entry.key)); await _saveLibrary(); if (context.mounted) Navigator.pop(context); }),
+      )),
+    ])));
+  }
+
+  void _showTrackList(String title, List<LocalMedia> items) {
+    showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (context) => SafeArea(child: SizedBox(
+      height: MediaQuery.of(context).size.height * .65,
+      child: ListView(children: [
+        ListTile(title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold))),
+        if (items.isEmpty) const ListTile(title: Text('Bu listede parça yok.')),
+        ...items.map((item) => ListTile(leading: const Icon(Icons.music_note), title: Text(item.name), onTap: () {
+          final i = _songs.indexWhere((e) => e.path == item.path);
+          Navigator.pop(context);
+          if (i >= 0) _playSong(i);
+        })),
+      ]),
+    )));
   }
 
   void _message(String value) {
@@ -275,8 +399,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _libraryView() => ListView(padding: const EdgeInsets.all(16), children: [
     _header('Kitaplığım', 'Kişisel medya alanın', Icons.library_music),
-    _libraryTile(Icons.favorite_border, 'Favoriler', 'Favori yönetimi henüz eklenmedi.'),
-    _libraryTile(Icons.playlist_play, 'Çalma listeleri', 'Çalma listesi yönetimi henüz eklenmedi.'),
+    ListTile(leading: const Icon(Icons.favorite, color: Colors.red), title: const Text('Favoriler'), subtitle: Text(_favorites.length.toString() + ' parça'), onTap: _showFavorites),
+    ListTile(leading: const Icon(Icons.playlist_play, color: Colors.red), title: const Text('Çalma listeleri'), subtitle: Text(_playlists.length.toString() + ' liste'), onTap: _showPlaylists),
+    ListTile(leading: const Icon(Icons.playlist_add, color: Colors.red), title: const Text('Yeni çalma listesi'), onTap: _createPlaylist),
+    ListTile(leading: const Icon(Icons.refresh, color: Colors.red), title: const Text('Cihazı yeniden tara'), subtitle: Text(_isScanning ? 'Taranıyor...' : 'Müzik ve videoları tara'), onTap: _isScanning ? null : _scanMedia),
     _libraryTile(Icons.history, 'Son müzik', _lastAudioPath?.split(Platform.pathSeparator).last ?? 'Yok'),
     _libraryTile(Icons.video_file_outlined, 'Son video', _lastVideoPath?.split(Platform.pathSeparator).last ?? 'Yok'),
   ]);
@@ -339,6 +465,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void _songMenu(int index) {
     showModalBottomSheet<void>(context: context, builder: (context) => SafeArea(child: Wrap(children: [
       ListTile(leading: const Icon(Icons.play_arrow), title: const Text('Şimdi oynat'), onTap: () { Navigator.pop(context); _playSong(index); }),
+      ListTile(leading: Icon(_favorites.contains(_songs[index].path) ? Icons.favorite : Icons.favorite_border), title: Text(_favorites.contains(_songs[index].path) ? 'Favorilerden çıkar' : 'Favorilere ekle'), onTap: () { Navigator.pop(context); _toggleFavorite(index); }),
+      ListTile(leading: const Icon(Icons.playlist_add), title: const Text('Çalma listesine ekle'), onTap: () { Navigator.pop(context); _choosePlaylist(index); }),
       ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Listeden kaldır'), onTap: () {
         Navigator.pop(context);
         setState(() { _songs.removeAt(index); if (_songIndex == index) _songIndex = -1; else if (_songIndex > index) _songIndex--; });
