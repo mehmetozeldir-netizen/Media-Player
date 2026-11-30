@@ -1,4 +1,4 @@
-name: Android Release APK and AAB
+name: Android Release APK
 
 on:
   workflow_dispatch:
@@ -26,6 +26,29 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --project-name media_player .
+      - name: Set Android compile SDK to 36
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          candidates = [
+              Path('android/app/build.gradle.kts'),
+              Path('android/app/build.gradle'),
+          ]
+          for path in candidates:
+              if not path.exists():
+                  continue
+              source = path.read_text()
+              updated = source.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+              updated = updated.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
+              updated = updated.replace('compileSdk flutter.compileSdkVersion', 'compileSdk 36')
+              if updated == source:
+                  continue
+              path.write_text(updated)
+              print(f'Updated {path} to compileSdk 36')
+              break
+          else:
+              raise SystemExit('Could not find Android Gradle file with Flutter compileSdk setting')
+          PY
       - name: Configure AdMob Android application ID
         run: |
           python3 - <<'PY'
@@ -62,17 +85,9 @@ jobs:
         run: flutter analyze --no-fatal-infos lib
       - name: Build APK
         run: flutter build apk --release
-      - name: Build Play Store AAB
-        run: flutter build appbundle --release
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: media-player-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-      - name: Upload AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: media-player-release-aab
-          path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
