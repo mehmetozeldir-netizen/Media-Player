@@ -100,6 +100,12 @@ class _HomeScreenState extends State<HomeScreen> {
     await _playSong(_songIndex <= 0 ? _songs.length - 1 : _songIndex - 1);
   }
 
+  Future<void> _cycleRepeat() async {
+    final next = _repeat == LoopMode.off ? LoopMode.all : _repeat == LoopMode.all ? LoopMode.one : LoopMode.off;
+    await _audio.setLoopMode(next);
+    if (mounted) setState(() => _repeat = next);
+  }
+
   Future<void> _openVideo(LocalMedia item) async {
     await _video?.dispose();
     final controller = VideoPlayerController.file(File(item.path));
@@ -313,7 +319,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             IconButton(onPressed: () => setState(() => _shuffle = !_shuffle), color: _shuffle ? Colors.red : null, icon: const Icon(Icons.shuffle)),
             IconButton(
-              onPressed: () => setState(() => _repeat = _repeat == LoopMode.off ? LoopMode.all : _repeat == LoopMode.all ? LoopMode.one : LoopMode.off),
+              onPressed: _cycleRepeat,
               color: _repeat != LoopMode.off ? Colors.red : null,
               icon: Icon(_repeat == LoopMode.one ? Icons.repeat_one : Icons.repeat),
             ),
