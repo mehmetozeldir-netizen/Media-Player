@@ -62,7 +62,7 @@ jobs:
           app = root.find('application')
           activity = app.find('activity')
           if activity is None: raise SystemExit('Main activity not found')
-          activity.set(ns+'name', 'com.ryanheise.audioservice.AudioServiceActivity')
+          activity.set(ns+'name', 'com.example.media_player.MainActivity')
           service = ET.SubElement(app, 'service', {
               ns+'name': 'com.ryanheise.audioservice.AudioService',
               ns+'foregroundServiceType': 'mediaPlayback',
