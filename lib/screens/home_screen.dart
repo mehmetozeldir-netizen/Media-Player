@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
@@ -14,7 +15,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final AudioPlayer _audio = AudioPlayer();
+  AudioPlayer? _audio;
+  StreamSubscription<PlayerState>? _playerStateSubscription;
   final List<LocalMedia> _songs = [];
   final List<LocalMedia> _videos = [];
   final Set<String> _favorites = <String>{};
@@ -30,10 +32,24 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _initializeLibrary();
-    _audio.playerStateStream.listen((state) {
-      if (state.processingState == ProcessingState.completed && _repeat == LoopMode.off) _playNext();
+    // Let Flutter paint the first screen before loading preferences or media.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _initializeLibrary();
     });
+  }
+
+  AudioPlayer _ensureAudioPlayer() {
+    final existing = _audio;
+    if (existing != null) return existing;
+
+    final player = AudioPlayer();
+    _audio = player;
+    _playerStateSubscription = player.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed && _repeat == LoopMode.off) {
+        _playNext();
+      }
+    });
+    return player;
   }
 
   Future<void> _initializeLibrary() async {
@@ -58,12 +74,12 @@ class _HomeScreenState extends State<HomeScreen> {
       if (rawSongs != null) { try { _songs.addAll((jsonDecode(rawSongs) as List).map((e) => LocalMedia(name: e['name'] as String, path: e['path'] as String, kind: MediaKind.audio, size: e['size'] as int? ?? 0)).where((e) => File(e.path).existsSync())); } catch (_) {} }
       if (rawVideos != null) { try { _videos.addAll((jsonDecode(rawVideos) as List).map((e) => LocalMedia(name: e['name'] as String, path: e['path'] as String, kind: MediaKind.video, size: e['size'] as int? ?? 0)).where((e) => File(e.path).existsSync())); } catch (_) {} }
     });
-    if (_lastAudioPath != null) { final i = _songs.indexWhere((e) => e.path == _lastAudioPath); if (i >= 0) { try { await _audio.setAudioSource(AudioSource.file(_songs[i].path)); if (mounted) setState(() => _songIndex = i); } catch (_) {} } }
   }
 
   @override
   void dispose() {
-    _audio.dispose();
+    _playerStateSubscription?.cancel();
+    _audio?.dispose();
     _video?.dispose();
     super.dispose();
   }
@@ -99,12 +115,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _playSong(int index) async {
     if (index < 0 || index >= _songs.length) return;
     try {
-      await _audio.setAudioSource(AudioSource.file(_songs[index].path));
+      final player = _ensureAudioPlayer();
+      await player.setAudioSource(AudioSource.file(_songs[index].path));
       if (!mounted) return;
       setState(() { _songIndex = index; _lastAudioPath = _songs[index].path; _tab = 0; });
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('last_audio', _songs[index].path);
-      await _audio.play();
+      await player.play();
     } catch (error) {
       _message('Müzik açılamadı: $error');
     }
@@ -123,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _cycleRepeat() async {
     final next = _repeat == LoopMode.off ? LoopMode.all : _repeat == LoopMode.all ? LoopMode.one : LoopMode.off;
-    await _audio.setLoopMode(next);
+    await _ensureAudioPlayer().setLoopMode(next);
     if (mounted) setState(() => _repeat = next);
   }
 
@@ -372,22 +389,25 @@ class _HomeScreenState extends State<HomeScreen> {
     child: ListTile(leading: Icon(icon, color: Colors.red), title: Text(title), subtitle: Text(subtitle)),
   );
 
-  Widget _miniPlayer() => SafeArea(child: Material(
+  Widget _miniPlayer() {
+    final audio = _audio;
+    if (audio == null) return const SizedBox.shrink();
+    return SafeArea(child: Material(
     elevation: 8, color: Colors.white,
     child: StreamBuilder<PlayerState>(
-      stream: _audio.playerStateStream,
+      stream: audio.playerStateStream,
       builder: (context, snapshot) {
         final playing = snapshot.data?.playing ?? false;
         return Column(mainAxisSize: MainAxisSize.min, children: [
           StreamBuilder<Duration>(
-            stream: _audio.positionStream,
+            stream: audio.positionStream,
             builder: (context, snap) {
-              final duration = _audio.duration ?? Duration.zero;
+              final duration = audio.duration ?? Duration.zero;
               final position = snap.data ?? Duration.zero;
               return Slider(
                 min: 0, max: duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1,
                 value: position.inMilliseconds.clamp(0, duration.inMilliseconds > 0 ? duration.inMilliseconds : 1).toDouble(),
-                onChanged: (value) => _audio.seek(Duration(milliseconds: value.round())),
+                onChanged: (value) => audio.seek(Duration(milliseconds: value.round())),
               );
             },
           ),
@@ -396,14 +416,14 @@ class _HomeScreenState extends State<HomeScreen> {
             leading: const Icon(Icons.music_note, color: Colors.red),
             title: Text(_songs[_songIndex].name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: StreamBuilder<Duration>(
-              stream: _audio.positionStream,
-              builder: (context, snap) => Text('${_duration(snap.data ?? Duration.zero)} / ${_duration(_audio.duration ?? Duration.zero)}'),
+              stream: audio.positionStream,
+              builder: (context, snap) => Text('${_duration(snap.data ?? Duration.zero)} / ${_duration(audio.duration ?? Duration.zero)}'),
             ),
             trailing: Wrap(children: [
               IconButton(tooltip: 'Önceki', onPressed: _playPrevious, icon: const Icon(Icons.skip_previous)),
               IconButton(
                 tooltip: playing ? 'Duraklat' : 'Oynat',
-                onPressed: () => playing ? _audio.pause() : _audio.play(),
+                onPressed: () => playing ? audio.pause() : audio.play(),
                 icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill, size: 34),
               ),
               IconButton(tooltip: 'Sonraki', onPressed: _playNext, icon: const Icon(Icons.skip_next)),
@@ -421,6 +441,7 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     ),
   ));
+  }
 
   void _songMenu(int index) {
     showModalBottomSheet<void>(context: context, builder: (context) => SafeArea(child: Wrap(children: [
