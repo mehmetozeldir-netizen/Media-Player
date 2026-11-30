@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'screens/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.example.media_player.audio',
+    androidNotificationChannelName: 'Media Player',
+    androidNotificationOngoing: true,
+  );
   await MobileAds.instance.initialize();
   runApp(const MediaPlayerApp());
 }
