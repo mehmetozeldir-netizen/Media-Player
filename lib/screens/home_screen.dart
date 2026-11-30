@@ -277,7 +277,6 @@ class _HomeScreenState extends State<HomeScreen> {
       Expanded(child: _tab == 0 ? _musicView() : _tab == 1 ? _videoView() : _libraryView()),
     ]),
     bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-      const AdMobBanner(),
       if (_songIndex >= 0) _miniPlayer(),
     ]),
   );
