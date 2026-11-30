@@ -313,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
               stream: _audio.positionStream,
               builder: (context, snap) => Text('${_duration(snap.data ?? Duration.zero)} / ${_duration(_audio.duration ?? Duration.zero)}'),
             ),
-            trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+            trailing: Wrap(children: [
               IconButton(tooltip: 'Önceki', onPressed: _playPrevious, icon: const Icon(Icons.skip_previous)),
               IconButton(
                 tooltip: playing ? 'Duraklat' : 'Oynat',
@@ -408,11 +408,11 @@ class _MediaSearchDelegate extends SearchDelegate<void> {
   @override
   Widget? buildLeading(BuildContext context) => IconButton(onPressed: () => close(context, null), icon: const Icon(Icons.arrow_back));
   @override
-  Widget buildResults(BuildContext context) => _results();
+  Widget buildResults(BuildContext context) => _results(context);
   @override
-  Widget buildSuggestions(BuildContext context) => _results();
+  Widget buildSuggestions(BuildContext context) => _results(context);
 
-  Widget _results() {
+  Widget _results(BuildContext context) {
     final q = query.toLowerCase();
     final audioResults = songs.indexed.where((entry) => entry.$2.name.toLowerCase().contains(q)).toList();
     final videoResults = videos.where((item) => item.name.toLowerCase().contains(q)).toList();
