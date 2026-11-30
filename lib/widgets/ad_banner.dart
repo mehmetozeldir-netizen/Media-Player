@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 /// A non-intrusive banner shown below the media controls.
@@ -14,7 +15,9 @@ class _AdBannerState extends State<AdBanner> {
   bool _loaded = false;
 
   // AdMob banner ad unit supplied for Media Player.
-  static const String _adUnitId = 'ca-app-pub-6649630139538487/6150393141';
+  static const String _productionAdUnitId = 'ca-app-pub-6649630139538487/6150393141';
+  static const String _testAdUnitId = 'ca-app-pub-3940256099942544/6300978111';
+  String get _adUnitId => kDebugMode ? _testAdUnitId : _productionAdUnitId;
 
   @override
   void initState() {
