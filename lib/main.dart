@@ -3,32 +3,87 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'screens/home_screen.dart';
 
-Future<void> main() async {
+void main() {
+  // Render Flutter UI first. Native services are optional and must never
+  // prevent the first frame from appearing.
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Register the audio service before HomeScreen constructs AudioPlayer.
-  // A service initialization failure must not prevent the app from opening.
-  try {
-    await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.example.media_player.audio',
-      androidNotificationChannelName: 'Media Player',
-      androidNotificationOngoing: true,
-    );
-  } catch (error, stackTrace) {
-    debugPrint('Background audio initialization failed: $error');
-    debugPrintStack(stackTrace: stackTrace);
-  }
-
-  // Initialize the ads SDK before AdBanner can request a banner.
-  // If the SDK is unavailable, continue without ads.
-  try {
-    await MobileAds.instance.initialize();
-  } catch (error, stackTrace) {
-    debugPrint('AdMob initialization failed; continuing without ads: $error');
-    debugPrintStack(stackTrace: stackTrace);
-  }
-
   runApp(const MediaPlayerApp());
+}
+
+class _StartupGate extends StatefulWidget {
+  const _StartupGate();
+
+  @override
+  State<_StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<_StartupGate> {
+  bool _ready = false;
+  bool _adsEnabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeServices();
+  }
+
+  Future<bool> _initializeAudioService() async {
+    try {
+      await JustAudioBackground.init(
+        androidNotificationChannelId: 'com.example.media_player.audio',
+        androidNotificationChannelName: 'Media Player',
+        androidNotificationOngoing: true,
+      ).timeout(const Duration(seconds: 6));
+      return true;
+    } catch (error, stackTrace) {
+      debugPrint('Background audio unavailable; app will continue: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      return false;
+    }
+  }
+
+  Future<bool> _initializeAds() async {
+    try {
+      await MobileAds.instance.initialize().timeout(const Duration(seconds: 6));
+      return true;
+    } catch (error, stackTrace) {
+      debugPrint('Ads unavailable; app will continue without ads: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      return false;
+    }
+  }
+
+  Future<void> _initializeServices() async {
+    final results = await Future.wait<bool>([
+      _initializeAudioService(),
+      _initializeAds(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _adsEnabled = results[1];
+      _ready = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ready) return HomeScreen(adsEnabled: _adsEnabled);
+    return const Scaffold(
+      backgroundColor: Color(0xFFF7F7F8),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.play_circle_fill, color: Color(0xFFE53935), size: 64),
+            SizedBox(height: 16),
+            Text('Media Player', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            SizedBox(height: 16),
+            CircularProgressIndicator(),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class MediaPlayerApp extends StatelessWidget {
@@ -52,7 +107,7 @@ class MediaPlayerApp extends StatelessWidget {
           elevation: 0,
         ),
       ),
-      home: const HomeScreen(),
+      home: const _StartupGate(),
     );
   }
 }
