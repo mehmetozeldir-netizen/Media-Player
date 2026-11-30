@@ -157,8 +157,41 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-fatal-infos lib
       - name: Build APK
+        id: build_apk
         run: flutter build apk --release
+      - name: Smoke test APK on Android 16 emulator
+        id: emulator_smoke
+        uses: ReactiveCircus/android-emulator-runner@v2
+        continue-on-error: true
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb logcat -c
+            adb install -r build/app/outputs/flutter-apk/app-release.apk
+            adb shell am force-stop com.example.media_player || true
+            adb shell am start -n com.example.media_player/com.example.media_player.MainActivity
+            sleep 12
+            adb shell pidof com.example.media_player > emulator-process.txt
+            adb shell dumpsys activity activities > emulator-activity.txt
+            adb logcat -d -s AndroidRuntime:E flutter:E > emulator-startup-log.txt
+            if [ ! -s emulator-process.txt ]; then
+              echo "Application process exited during startup." >> emulator-startup-log.txt
+              exit 1
+            fi
+            if grep -q "FATAL EXCEPTION" emulator-startup-log.txt; then
+              exit 1
+            fi
+      - name: Require successful emulator startup
+        if: steps.emulator_smoke.outcome == 'failure'
+        run: |
+          echo "The APK did not remain running on the Android emulator."
+          exit 1
       - name: Upload APK
+        if: always() && steps.build_apk.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: media-player-release-apk
