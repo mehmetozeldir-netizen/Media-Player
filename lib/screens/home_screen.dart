@@ -167,7 +167,13 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 8),
       Expanded(child: _tab == 0 ? _musicView() : _tab == 1 ? _videoView() : _libraryView()),
     ]),
-    bottomNavigationBar: Column(\n      mainAxisSize: MainAxisSize.min,\n      children: [\n        if (_songIndex >= 0) _miniPlayer(),\n        const AdBanner(),\n      ],\n    ),
+    bottomNavigationBar: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_songIndex >= 0) _miniPlayer(),
+        const AdBanner(),
+      ],
+    ),
   );
 
   Widget _header(String title, String subtitle, IconData icon) => Padding(
