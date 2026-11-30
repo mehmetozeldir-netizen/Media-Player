@@ -26,6 +26,32 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --project-name media_player .
+      - name: Configure AdMob Android application ID
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
+          ns = '{http://schemas.android.com/apk/res/android}'
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          app = root.find('application')
+          if app is None:
+              raise SystemExit('AndroidManifest.xml has no application element')
+          app_id = 'ca-app-pub-6649630139538487~9127910276'
+          existing = app.find("meta-data[@{}name='com.google.android.gms.ads.APPLICATION_ID']".format(ns))
+          if existing is None:
+              existing = ET.SubElement(app, 'meta-data')
+          existing.set(ns + 'name', 'com.google.android.gms.ads.APPLICATION_ID')
+          existing.set(ns + 'value', app_id)
+          internet = root.find("uses-permission[@{}name='android.permission.INTERNET']".format(ns))
+          if internet is None:
+              internet = ET.Element('uses-permission')
+              internet.set(ns + 'name', 'android.permission.INTERNET')
+              root.insert(0, internet)
+          tree.write(manifest, encoding='utf-8', xml_declaration=True)
+          PY
       - name: Set Android app label
         run: sed -i 's/android:label="media_player"/android:label="Media Player"/' android/app/src/main/AndroidManifest.xml
       - name: Install packages
