@@ -21,3 +21,10 @@ dev_dependencies:
   flutter_lints: ^5.0.0
 flutter:
   uses-material-design: true
+
+dependency_overrides:
+  audio_service:
+    git:
+      url: https://github.com/ryanheise/audio_service.git
+      ref: 7b0cd0069bd0488466fb1c6e6ab5c8045e4d2911
+      path: audio_service
