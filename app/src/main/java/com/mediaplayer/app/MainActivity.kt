@@ -21,8 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +78,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     var current by remember { mutableStateOf<LocalMedia?>(null) }
     val store = remember(context) { MediaLibraryStore(context) }
     var sortMode by remember { mutableStateOf(MediaSortMode.NAME_ASC) }
+    var libraryDataVersion by remember { mutableIntStateOf(0) }
     var sortExpanded by remember { mutableStateOf(false) }
     var libraryFilter by remember { mutableStateOf("all") }
     var showPlaylistDialog by remember { mutableStateOf(false) }
@@ -128,6 +127,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     }
 
     LaunchedEffect(hasPermission) { if (hasPermission) scanLibrary() }
+    val _libraryVersion = libraryDataVersion
     val baseItems = library.filter { it.isVideo == (selectedTab == 1) &&
         (it.title.contains(query, true) || it.artist.contains(query, true)) }
     val filteredItems = when (libraryFilter) {
@@ -260,7 +260,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                                     Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Text(item.artist, maxLines = 1, color = Color(0xFF9294A7), fontSize = 12.sp)
                                 }
-                                IconButton(onClick = { store.toggleFavorite(item.uri.toString()) }) {
+                                IconButton(onClick = { store.toggleFavorite(item.uri.toString()); libraryDataVersion++ }) {
                                     Icon(if (store.isFavorite(item.uri.toString())) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                         "Favoriye ekle", tint = if (store.isFavorite(item.uri.toString())) Color(0xFFFF6B91) else Color(0xFF9A9BAE))
                                 }
@@ -273,7 +273,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                 if (showSettings) {
                     AlertDialog(onDismissRequest = { showSettings = false },
                         title = { Text("Ayarlar ve uygulama bilgisi") },
-                        text = { Text("Media Player\\nSürüm 1.0.0\\n\\nSıralama seçiminiz bu oturum boyunca uygulanır. Favoriler, çalma listeleri ve dinleme geçmişi cihazınızda saklanır.") },
+                        text = { Text("Media Player\nSürüm 1.0.0\n\nSıralama seçiminiz bu oturum boyunca uygulanır. Favoriler, çalma listeleri ve dinleme geçmişi cihazınızda saklanır.") },
                         confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Kapat") } })
                 }
                 if (showPlaylistDialog) {
@@ -289,7 +289,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                         title = { Text("Çalma listesine ekle") },
                         text = { Column {
                             if (lists.isEmpty()) Text("Henüz çalma listesi yok.")
-                            lists.forEach { name -> TextButton(onClick = { store.addToPlaylist(name, selected.uri.toString()); showPlaylistPicker = null }) { Text(name) } }
+                            lists.forEach { name -> TextButton(onClick = { store.addToPlaylist(name, selected.uri.toString()); libraryDataVersion++; showPlaylistPicker = null }) { Text(name) } }
                             TextButton(onClick = { showPlaylistPicker = null; showPlaylistDialog = true }) { Text("+ Yeni liste oluştur") }
                         } },
                         confirmButton = { TextButton(onClick = { showPlaylistPicker = null }) { Text("Kapat") } })
