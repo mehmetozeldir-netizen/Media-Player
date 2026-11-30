@@ -177,6 +177,9 @@ jobs:
             sleep 12
             adb shell pidof com.example.media_player > emulator-process.txt
             adb shell dumpsys activity activities > emulator-activity.txt
+            adb exec-out screencap -p > emulator-startup.png
+            adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+            adb shell cat /sdcard/window.xml > emulator-window.xml 2>/dev/null || true
             adb logcat -d -s AndroidRuntime:E flutter:E > emulator-startup-log.txt
             if [ ! -s emulator-process.txt ]; then
               echo "Application process exited during startup." >> emulator-startup-log.txt
@@ -206,4 +209,6 @@ jobs:
             emulator-process.txt
             emulator-activity.txt
             emulator-startup-log.txt
+            emulator-startup.png
+            emulator-window.xml
           if-no-files-found: ignore
