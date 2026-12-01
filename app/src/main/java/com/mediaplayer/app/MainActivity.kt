@@ -66,13 +66,23 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AdBanner() {
-    AndroidView(factory = { ctx ->
-        AdView(ctx).apply {
-            setAdSize(AdSize.BANNER)
-            adUnitId = "ca-app-pub-6649630139538487/6150393141"
-            loadAd(AdRequest.Builder().build())
-        }
-    }, modifier = Modifier.fillMaxWidth().height(54.dp))
+    Column(
+        modifier = Modifier.fillMaxWidth().height(62.dp).background(Color(0xFF171A27)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                AdView(ctx).apply {
+                    setAdSize(AdSize.BANNER)
+                    adUnitId = "ca-app-pub-6649630139538487/6150393141"
+                    loadAd(AdRequest.Builder().build())
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        )
+        Text("Reklam", color = Color(0xFF9294A7), fontSize = 9.sp)
+    }
 }
 
 @Composable
