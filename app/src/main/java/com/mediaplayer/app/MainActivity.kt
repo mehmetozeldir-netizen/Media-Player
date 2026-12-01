@@ -14,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -35,30 +34,30 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.MobileAds
+import kotlinx.coroutines.delay
 
 private data class LocalMedia(
-    val id: Long,
-    val title: String,
-    val artist: String,
-    val uri: android.net.Uri,
-    val isVideo: Boolean
-)
+    val id: Long, val title: String, val artist: String, val uri: android.net.Uri,
+    val isVideo: Boolean, val size: Long, val dateAdded: Long
+) { val key: String get() = (if (isVideo) "v" else "a") + id }
 
 class MainActivity : ComponentActivity() {
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { setContent { MediaPlayerApp(hasPermission = hasMediaPermission()) } }
-
-    private fun requiredPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 33) {
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        setContent { MediaPlayerApp(hasPermission = hasMediaPermission()) }
+    }
+    private fun requiredPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 33)
         arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
-    } else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-
+    else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     private fun hasMediaPermission(): Boolean = requiredPermissions().all {
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
     }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MobileAds.initialize(this) {}
         setContent { MediaPlayerApp(hasPermission = hasMediaPermission(), onRequestPermission = {
             permissionLauncher.launch(requiredPermissions())
         }) }
@@ -66,174 +65,208 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun AdBanner() {
+    AndroidView(factory = { ctx ->
+        AdView(ctx).apply {
+            setAdSize(AdSize.BANNER)
+            adUnitId = "ca-app-pub-6649630139538487/6150393141"
+            loadAd(AdRequest.Builder().build())
+        }
+    }, modifier = Modifier.fillMaxWidth().height(54.dp))
+}
+
+@Composable
 private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Unit = {}) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableStateOf(0) }
+    val prefs = remember { context.getSharedPreferences("media_player_data", 0) }
+    var selectedTab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var library by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     var current by remember { mutableStateOf<LocalMedia?>(null) }
+    var sortMode by remember { mutableStateOf("name") }
+    var sortMenu by remember { mutableStateOf(false) }
+    var showPlaylistDialog by remember { mutableStateOf(false) }
+    var playlistName by remember { mutableStateOf("") }
+    var playlists by remember { mutableStateOf(prefs.getStringSet("playlists", emptySet())?.toSet() ?: emptySet()) }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
+    var recent by remember { mutableStateOf(prefs.getString("recent", "")?.split("|")?.filter { it.isNotBlank() } ?: emptyList()) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
     val player = remember { ExoPlayer.Builder(context).build() }
-
     DisposableEffect(Unit) { onDispose { player.release() } }
 
     fun scanLibrary() {
         val found = mutableListOf<LocalMedia>()
-        val audioCollection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val audioProjection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST)
-        context.contentResolver.query(audioCollection, audioProjection, null, null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC")?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                found += LocalMedia(id, cursor.getString(titleCol) ?: "Bilinmeyen parça",
-                    cursor.getString(artistCol) ?: "Bilinmeyen sanatçı",
-                    ContentUris.withAppendedId(audioCollection, id), false)
+        val audio = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val ap = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATE_ADDED)
+        context.contentResolver.query(audio, ap, null, null, null)?.use { c ->
+            val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val size = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            val date = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            while (c.moveToNext()) {
+                val n = c.getLong(id)
+                found += LocalMedia(n, c.getString(title) ?: "Bilinmeyen parça", c.getString(artist) ?: "Bilinmeyen sanatçı",
+                    ContentUris.withAppendedId(audio, n), false, c.getLong(size), c.getLong(date))
             }
         }
-        val videoCollection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        val videoProjection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE)
-        context.contentResolver.query(videoCollection, videoProjection, null, null, MediaStore.Video.Media.TITLE + " COLLATE NOCASE ASC")?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                found += LocalMedia(id, cursor.getString(titleCol) ?: "Adsız video", "Video",
-                    ContentUris.withAppendedId(videoCollection, id), true)
+        val video = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val vp = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED)
+        context.contentResolver.query(video, vp, null, null, null)?.use { c ->
+            val id = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            val title = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+            val size = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+            val date = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+            while (c.moveToNext()) {
+                val n = c.getLong(id)
+                found += LocalMedia(n, c.getString(title) ?: "Adsız video", "Video", ContentUris.withAppendedId(video, n), true, c.getLong(size), c.getLong(date))
             }
         }
         library = found
     }
-
-    LaunchedEffect(hasPermission) { if (hasPermission) scanLibrary() }
-    val visibleItems = library.filter {
-        it.isVideo == (selectedTab == 1) &&
-            (it.title.contains(query, true) || it.artist.contains(query, true))
+    fun play(item: LocalMedia) {
+        current = item
+        player.setMediaItem(ExoMediaItem.fromUri(item.uri))
+        player.prepare()
+        player.playWhenReady = true
+        recent = (listOf(item.key) + recent.filter { it != item.key }).take(100)
+        prefs.edit().putString("recent", recent.joinToString("|")).apply()
     }
+    fun toggleFavorite(item: LocalMedia) {
+        favorites = if (item.key in favorites) favorites - item.key else favorites + item.key
+        prefs.edit().putStringSet("favorites", favorites).apply()
+    }
+    LaunchedEffect(hasPermission) { if (hasPermission) scanLibrary() }
+    LaunchedEffect(player, current) {
+        while (true) {
+            position = player.currentPosition.coerceAtLeast(0L)
+            duration = player.duration.takeIf { it > 0 } ?: 0L
+            delay(500)
+        }
+    }
+    val filtered = library.filter { item ->
+        (when (selectedTab) {
+            0 -> !item.isVideo
+            1 -> item.isVideo
+            2 -> item.key in favorites
+            3 -> item.key in recent
+            else -> true
+        }) && (query.isBlank() || item.title.contains(query, true) || item.artist.contains(query, true))
+    }.let { list -> when (sortMode) {
+        "size" -> list.sortedByDescending { it.size }
+        "date" -> list.sortedByDescending { it.dateAdded }
+        else -> list.sortedBy { it.title.lowercase() }
+    } }
+    fun time(ms: Long): String = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Color(0xFF9B8CFF), secondary = Color(0xFF55D6BE),
-        background = Color(0xFF0B0D16), surface = Color(0xFF171A27),
-        onBackground = Color(0xFFF4F3FA), onSurface = Color(0xFFF4F3FA)
-    )) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF9B8CFF), secondary = Color(0xFF55D6BE),
+        background = Color(0xFF0B0D16), surface = Color(0xFF171A27), onBackground = Color(0xFFF4F3FA), onSurface = Color(0xFFF4F3FA))) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0D16)) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                Spacer(Modifier.height(24.dp))
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Spacer(Modifier.height(22.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(
-                        Brush.linearGradient(listOf(Color(0xFF8B79FF), Color(0xFF4DD7C0)))
-                    ), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(27.dp))
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Color(0xFF8B79FF), Color(0xFF4DD7C0)))), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.GraphicEq, null, tint = Color.White)
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("MEDIA PLAYER", color = Color(0xFFAAA6C4), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                        Text("Kütüphanen", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                        Text("Kitaplığım", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     }
-                    IconButton(onClick = { if (hasPermission) scanLibrary() else onRequestPermission() }) {
-                        Icon(Icons.Default.Refresh, "Yenile", tint = Color(0xFFB8B2D8))
-                    }
+                    IconButton(onClick = { if (hasPermission) scanLibrary() else onRequestPermission() }) { Icon(Icons.Default.Refresh, "Yenile") }
                 }
-                Spacer(Modifier.height(22.dp))
-                Text("Her anına eşlik eden müzik.", color = Color(0xFFAAA9BA), fontSize = 14.sp)
-                Spacer(Modifier.height(18.dp))
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Şarkı veya video ara…", color = Color(0xFF77798B)) },
-                    leadingIcon = { Icon(Icons.Default.Search, null, tint = Color(0xFFAAA6C4)) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Temizle") } },
-                    singleLine = true, shape = RoundedCornerShape(17.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = Color(0xFF292D40), focusedBorderColor = Color(0xFF8B79FF),
-                        unfocusedContainerColor = Color(0xFF151827), focusedContainerColor = Color(0xFF151827)
-                    )
-                )
-                Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Color(0xFF171A27)).padding(4.dp)) {
-                    listOf("Müzikler", "Videolar").forEachIndexed { index, label ->
-                        val active = selectedTab == index
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                            .background(if (active) Color(0xFF8170ED) else Color.Transparent)
-                            .clickable { selectedTab = index }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            Text(label, color = if (active) Color.White else Color(0xFFAAA9BA), fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(17.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (selectedTab == 0) "Tüm müzikler" else "Tüm videolar", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text("${visibleItems.size} öğe", color = Color(0xFF8D8FA2), fontSize = 12.sp)
-                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Şarkı veya video ara…") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                    singleLine = true, shape = RoundedCornerShape(15.dp))
                 Spacer(Modifier.height(8.dp))
-                if (!hasPermission) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.FolderOpen, null, tint = Color(0xFF9B8CFF), modifier = Modifier.size(48.dp))
-                            Spacer(Modifier.height(12.dp))
-                            Text("Medya kitaplığına erişim gerekli", fontWeight = FontWeight.SemiBold)
-                            Text("Telefondaki müzik ve videoları listelemek için izin ver.", color = Color(0xFFAAA9BA), fontSize = 13.sp)
-                            Spacer(Modifier.height(16.dp))
-                            Button(onClick = onRequestPermission) { Text("İzin ver") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("Müzik", "Video", "Favoriler", "Geçmiş").forEachIndexed { i, label ->
+                        FilterChip(selected = selectedTab == i, onClick = { selectedTab = i }, label = { Text(label, fontSize = 10.sp) })
+                    }
+                    Box {
+                        IconButton(onClick = { sortMenu = true }) { Icon(Icons.Default.Sort, "Sırala") }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            DropdownMenuItem(text = { Text("Ada göre") }, onClick = { sortMode = "name"; sortMenu = false })
+                            DropdownMenuItem(text = { Text("Dosya boyutuna göre") }, onClick = { sortMode = "size"; sortMenu = false })
+                            DropdownMenuItem(text = { Text("Eklenme tarihine göre") }, onClick = { sortMode = "date"; sortMenu = false })
                         }
                     }
-                } else if (visibleItems.isEmpty()) {
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(filtered.size.toString() + " öğe", color = Color(0xFF9294A7), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { showPlaylistDialog = true }) { Icon(Icons.Default.PlaylistAdd, null); Text("Liste oluştur") }
+                }
+                if (!hasPermission) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(if (selectedTab == 0) Icons.Default.MusicNote else Icons.Default.VideoLibrary,
-                                null, tint = Color(0xFF8170ED), modifier = Modifier.size(48.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text(if (query.isBlank()) "Henüz medya bulunamadı" else "Sonuç bulunamadı", fontWeight = FontWeight.SemiBold)
-                            Text("Dosyaların telefonunda olduğundan emin ol.", color = Color(0xFF8D8FA2), fontSize = 12.sp)
-                        }
+                        Button(onClick = onRequestPermission) { Text("Medya erişim izni ver") }
                     }
                 } else {
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(visibleItems, key = { "${it.isVideo}-${it.id}" }) { item ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
-                                .background(if (current?.id == item.id && current?.isVideo == item.isVideo) Color(0xFF292544) else Color(0xFF151827))
-                                .clickable {
-                                    current = item
-                                    player.setMediaItem(ExoMediaItem.fromUri(item.uri))
-                                    player.prepare()
-                                    player.playWhenReady = true
-                                }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF28243F)), contentAlignment = Alignment.Center) {
-                                    Icon(if (item.isVideo) Icons.Default.PlayCircle else Icons.Default.MusicNote, null, tint = Color(0xFFAA9BFF))
-                                }
-                                Spacer(Modifier.width(12.dp))
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(filtered, key = { it.key }) { item ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(if (current?.key == item.key) Color(0xFF292544) else Color(0xFF151827))
+                                .clickable { play(item) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (item.isVideo) Icons.Default.VideoLibrary else Icons.Default.MusicNote, null, tint = Color(0xFFAA9BFF), modifier = Modifier.size(30.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text(item.artist, maxLines = 1, color = Color(0xFF9294A7), fontSize = 12.sp)
+                                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(item.artist + " • " + android.text.format.Formatter.formatFileSize(context, item.size), maxLines = 1, color = Color(0xFF9294A7), fontSize = 11.sp)
                                 }
-                                Icon(Icons.Default.PlayArrow, "Oynat", tint = Color(0xFFB6A9FF))
+                                IconButton(onClick = { toggleFavorite(item) }) {
+                                    Icon(if (item.key in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favori",
+                                        tint = if (item.key in favorites) Color(0xFFFF6B91) else Color.LightGray)
+                                }
+                                IconButton(onClick = { play(item) }) { Icon(Icons.Default.PlayArrow, "Oynat") }
                             }
                         }
                     }
                 }
                 current?.let { playing ->
                     if (playing.isVideo) {
-                        AndroidView(factory = { viewContext -> PlayerView(viewContext).also { view -> view.player = player; view.useController = true } },
-                            modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(playing.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { fullscreen = !fullscreen }) { Icon(Icons.Default.Fullscreen, "Tam ekran") }
+                        }
+                        AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
+                            update = { it.player = player }, modifier = Modifier.fillMaxWidth().height(if (fullscreen) 300.dp else 180.dp))
                     } else {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(17.dp))
-                            .background(Color(0xFF24213A)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.GraphicEq, null, tint = Color(0xFFB5A5FF), modifier = Modifier.size(30.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(playing.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Şimdi çalıyor", color = Color(0xFFAAA3C7), fontSize = 11.sp)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF24213A)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(playing.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                                    Text("Şimdi çalıyor", color = Color(0xFFAAA3C7), fontSize = 11.sp)
+                                }
+                                IconButton(onClick = { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0)) }) { Icon(Icons.Default.Replay10, "10 saniye geri") }
+                                IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) { Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Oynat") }
+                                IconButton(onClick = { player.seekTo(player.currentPosition + 10000) }) { Icon(Icons.Default.Forward10, "10 saniye ileri") }
                             }
-                            IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
-                                Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Oynat veya duraklat", tint = Color.White)
-                            }
-                            IconButton(onClick = { player.seekToNextMediaItem() }) {
-                                Icon(Icons.Default.SkipNext, "Sonraki", tint = Color.White)
+                            Slider(value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
+                                onValueChange = { position = it.toLong() }, onValueChangeFinished = { player.seekTo(position) },
+                                valueRange = 0f..duration.coerceAtLeast(1L).toFloat())
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(time(position), fontSize = 10.sp, color = Color.LightGray)
+                                Text(time(duration), fontSize = 10.sp, color = Color.LightGray)
                             }
                         }
                     }
                 }
+                AdBanner()
             }
         }
+    }
+    if (showPlaylistDialog) {
+        AlertDialog(onDismissRequest = { showPlaylistDialog = false }, title = { Text("Yeni çalma listesi") },
+            text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("Liste adı") }) },
+            confirmButton = { TextButton(onClick = {
+                if (playlistName.isNotBlank()) {
+                    playlists = playlists + playlistName.trim()
+                    prefs.edit().putStringSet("playlists", playlists).apply()
+                }
+                playlistName = ""; showPlaylistDialog = false
+            }) { Text("Oluştur") } },
+            dismissButton = { TextButton(onClick = { showPlaylistDialog = false }) { Text("İptal") } })
     }
 }
