@@ -34,11 +34,14 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.google.android.gms.ads.AdListener
+import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.MobileAds
 import kotlinx.coroutines.delay
+import android.util.Log
 
 private data class LocalMedia(
     val id: Long, val title: String, val artist: String, val uri: android.net.Uri,
@@ -66,21 +69,34 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AdBanner() {
+    val context = LocalContext.current
+    val adView = remember {
+        AdView(context).apply {
+            setAdSize(AdSize.BANNER)
+            adUnitId = "ca-app-pub-6649630139538487/6150393141"
+            adListener = object : AdListener() {
+                override fun onAdLoaded() {
+                    Log.d("MediaPlayerAd", "Banner loaded successfully")
+                }
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    Log.e("MediaPlayerAd", "Banner failed: code=" + error.code + ", domain=" + error.domain + ", message=" + error.message)
+                }
+                override fun onAdImpression() {
+                    Log.d("MediaPlayerAd", "Banner impression recorded")
+                }
+            }
+        }
+    }
+    DisposableEffect(adView) {
+        adView.loadAd(AdRequest.Builder().build())
+        onDispose { adView.destroy() }
+    }
     Column(
         modifier = Modifier.fillMaxWidth().height(62.dp).background(Color(0xFF171A27)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        AndroidView(
-            factory = { ctx ->
-                AdView(ctx).apply {
-                    setAdSize(AdSize.BANNER)
-                    adUnitId = "ca-app-pub-6649630139538487/6150393141"
-                    loadAd(AdRequest.Builder().build())
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(50.dp)
-        )
+        AndroidView(factory = { adView }, modifier = Modifier.fillMaxWidth().height(50.dp))
         Text("Reklam", color = Color(0xFF9294A7), fontSize = 9.sp)
     }
 }
