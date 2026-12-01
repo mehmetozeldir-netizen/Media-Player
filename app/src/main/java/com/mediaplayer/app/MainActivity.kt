@@ -70,37 +70,44 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AdBanner() {
     val context = LocalContext.current
-    val adView = remember {
+    var adError by remember { mutableStateOf("") }
+    val adWidth = (context.resources.configuration.screenWidthDp - 32).coerceAtLeast(320)
+    val adSize = remember(context, adWidth) {
+        AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidth)
+    }
+    val adView = remember(context, adWidth) {
         AdView(context).apply {
-            setAdSize(AdSize.BANNER)
+            setAdSize(adSize)
             adUnitId = "ca-app-pub-6649630139538487/6150393141"
-            adListener = object : AdListener() {
+            adListener = object : com.google.android.gms.ads.AdListener() {
                 override fun onAdLoaded() {
-                    Log.d("MediaPlayerAd", "Banner loaded successfully")
+                    adError = ""
+                    android.util.Log.i("MediaPlayerAds", "Gerçek reklam yüklendi.")
                 }
-                override fun onAdFailedToLoad(error: LoadAdError) {
-                    Log.e("MediaPlayerAd", "Banner failed: code=" + error.code + ", domain=" + error.domain + ", message=" + error.message)
-                }
-                override fun onAdImpression() {
-                    Log.d("MediaPlayerAd", "Banner impression recorded")
+                override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) {
+                    adError = "Reklam yüklenemedi (" + error.code + "): " + error.message
+                    android.util.Log.e("MediaPlayerAds", adError)
                 }
             }
+            loadAd(AdRequest.Builder().build())
         }
     }
     DisposableEffect(adView) {
-        adView.loadAd(AdRequest.Builder().build())
         onDispose { adView.destroy() }
     }
     Column(
-        modifier = Modifier.fillMaxWidth().height(62.dp).background(Color(0xFF171A27)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier.fillMaxWidth().background(Color(0xFF171A27)),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AndroidView(factory = { adView }, modifier = Modifier.fillMaxWidth().height(50.dp))
-        Text("Reklam", color = Color(0xFF9294A7), fontSize = 9.sp)
+        AndroidView(
+            factory = { adView },
+            modifier = Modifier.fillMaxWidth().height(adSize.height.dp)
+        )
+        if (adError.isNotEmpty()) {
+            Text(adError, color = Color(0xFFFFB4AB), fontSize = 9.sp)
+        }
     }
 }
-
 @Composable
 private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Unit = {}) {
     val context = LocalContext.current
