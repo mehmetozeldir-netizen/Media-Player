@@ -26,9 +26,8 @@ fun MediaPlayerEqualizerDialog(audioSessionId: Int, onDismiss: () -> Unit) {
     }
     val levels = remember(equalizer) {
         mutableStateListOf<Float>().apply {
-            repeat(5) { index ->
-                val band = equalizer?.let { eq -> runCatching { eq.getBand(index.toShort()) }.getOrNull() }
-                val value = band?.let { b -> runCatching { equalizer.getBandLevel(b).toFloat() }.getOrNull() } ?: 0f
+            repeat((equalizer?.numberOfBands?.toInt() ?: 0).coerceAtMost(5)) { index ->
+                val value = runCatching { equalizer?.getBandLevel(index.toShort())?.toFloat() }.getOrNull() ?: 0f
                 add(value)
             }
         }
@@ -45,7 +44,7 @@ fun MediaPlayerEqualizerDialog(audioSessionId: Int, onDismiss: () -> Unit) {
                     Text("Ekolayzır bu oynatma oturumu için kullanılamıyor.")
                 } else {
                     val range = equalizer.bandLevelRange
-                    val labels = listOf("Bas", "Alt-orta", "Orta", "Üst-orta", "Tiz")
+                    val labels = listOf("Bas", "Alt-orta", "Orta", "Üst-orta", "Tiz").take(levels.size)
                     labels.forEachIndexed { index, label ->
                         Text("${label}: ${levels[index].toInt()} mB")
                         Slider(
@@ -53,8 +52,7 @@ fun MediaPlayerEqualizerDialog(audioSessionId: Int, onDismiss: () -> Unit) {
                             onValueChange = { value ->
                                 levels[index] = value
                                 runCatching {
-                                    val band = equalizer.getBand(index.toShort())
-                                    equalizer.setBandLevel(band, value.toInt().toShort())
+                                    equalizer.setBandLevel(index.toShort(), value.toInt().toShort())
                                 }
                             },
                             valueRange = range[0].toFloat()..range[1].toFloat()
