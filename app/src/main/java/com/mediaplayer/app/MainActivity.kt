@@ -45,7 +45,7 @@ import android.util.Log
 
 private data class LocalMedia(
     val id: Long, val title: String, val artist: String, val uri: android.net.Uri,
-    val isVideo: Boolean, val size: Long, val dateAdded: Long
+    val isVideo: Boolean, val size: Long, val dateAdded: Long, val folder: String
 ) { val key: String get() = (if (isVideo) "v" else "a") + id }
 
 class MainActivity : ComponentActivity() {
@@ -125,6 +125,10 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     var recent by remember { mutableStateOf(prefs.getString("recent", "")?.split("|")?.filter { it.isNotBlank() } ?: emptyList()) }
     var fullscreen by remember { mutableStateOf(false) }
     var toolsMenu by remember { mutableStateOf(false) }
+    var lightTheme by remember { mutableStateOf(prefs.getBoolean("light_theme", false)) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var folderFilter by remember { mutableStateOf("Tümü") }
+    var folderMenu by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
     var sleepTimerMillis by remember { mutableLongStateOf(0L) }
@@ -136,29 +140,31 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     fun scanLibrary() {
         val found = mutableListOf<LocalMedia>()
         val audio = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val ap = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATE_ADDED)
+        val ap = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATE_ADDED, MediaStore.MediaColumns.DATA)
         context.contentResolver.query(audio, ap, null, null, null)?.use { c ->
             val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val size = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val date = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val data = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
             while (c.moveToNext()) {
                 val n = c.getLong(id)
                 found += LocalMedia(n, c.getString(title) ?: "Bilinmeyen parça", c.getString(artist) ?: "Bilinmeyen sanatçı",
-                    ContentUris.withAppendedId(audio, n), false, c.getLong(size), c.getLong(date))
+                    ContentUris.withAppendedId(audio, n), false, c.getLong(size), c.getLong(date), java.io.File(c.getString(data) ?: "").parentFile?.name ?: "Bilinmeyen klasör")
             }
         }
         val video = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        val vp = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED)
+        val vp = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED, MediaStore.MediaColumns.DATA)
         context.contentResolver.query(video, vp, null, null, null)?.use { c ->
             val id = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
             val title = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
             val size = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
             val date = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+            val data = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
             while (c.moveToNext()) {
                 val n = c.getLong(id)
-                found += LocalMedia(n, c.getString(title) ?: "Adsız video", "Video", ContentUris.withAppendedId(video, n), true, c.getLong(size), c.getLong(date))
+                found += LocalMedia(n, c.getString(title) ?: "Adsız video", "Video", ContentUris.withAppendedId(video, n), true, c.getLong(size), c.getLong(date), java.io.File(c.getString(data) ?: "").parentFile?.name ?: "Bilinmeyen klasör")
             }
         }
         library = found
@@ -194,7 +200,8 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
             2 -> item.key in favorites
             3 -> item.key in recent
             else -> true
-        }) && (query.isBlank() || item.title.contains(query, true) || item.artist.contains(query, true))
+        }) && (query.isBlank() || item.title.contains(query, true) || item.artist.contains(query, true)) &&
+            (folderFilter == "Tümü" || item.folder == folderFilter)
     }.let { list -> when (sortMode) {
         "size" -> list.sortedByDescending { it.size }
         "date" -> list.sortedByDescending { it.dateAdded }
@@ -202,9 +209,11 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     } }
     fun time(ms: Long): String = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF9B8CFF), secondary = Color(0xFF55D6BE),
+    MaterialTheme(colorScheme = if (lightTheme) lightColorScheme(primary = Color(0xFF6554C0), secondary = Color(0xFF087F70),
+        background = Color(0xFFF4F5FA), surface = Color.White, onBackground = Color(0xFF171827), onSurface = Color(0xFF171827))
+        else darkColorScheme(primary = Color(0xFF9B8CFF), secondary = Color(0xFF55D6BE),
         background = Color(0xFF0B0D16), surface = Color(0xFF171A27), onBackground = Color(0xFFF4F3FA), onSurface = Color(0xFFF4F3FA))) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0D16)) {
+        Surface(Modifier.fillMaxSize(), color = if (lightTheme) Color(0xFFF4F5FA) else Color(0xFF0B0D16)) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(22.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -221,6 +230,12 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                         DropdownMenu(expanded = toolsMenu, onDismissRequest = { toolsMenu = false }) {
                             DropdownMenuItem(text = { Text("Uyku zamanlayıcısı") }, onClick = { toolsMenu = false; showSleepTimer = true })
                             DropdownMenuItem(text = { Text("Ekolayzır") }, onClick = { toolsMenu = false; showEqualizer = true })
+                            DropdownMenuItem(text = { Text("Oynatma hızı") }, onClick = { toolsMenu = false; showSpeedDialog = true })
+                            DropdownMenuItem(text = { Text(if (lightTheme) "Koyu tema" else "Açık tema") }, onClick = {
+                                lightTheme = !lightTheme
+                                prefs.edit().putBoolean("light_theme", lightTheme).apply()
+                                toolsMenu = false
+                            })
                         }
                     }
                     IconButton(onClick = { if (hasPermission) scanLibrary() else onRequestPermission() }) { Icon(Icons.Default.Refresh, "Yenile") }
@@ -240,6 +255,17 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                             DropdownMenuItem(text = { Text("Ada göre") }, onClick = { sortMode = "name"; sortMenu = false })
                             DropdownMenuItem(text = { Text("Dosya boyutuna göre") }, onClick = { sortMode = "size"; sortMenu = false })
                             DropdownMenuItem(text = { Text("Eklenme tarihine göre") }, onClick = { sortMode = "date"; sortMenu = false })
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Klasör: " + folderFilter, modifier = Modifier.weight(1f), color = Color(0xFF9294A7), fontSize = 12.sp)
+                    Box {
+                        TextButton(onClick = { folderMenu = true }) { Text("Klasör seç") }
+                        DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+                            (listOf("Tümü") + library.map { it.folder }.distinct().sorted()).forEach { folder ->
+                                DropdownMenuItem(text = { Text(folder) }, onClick = { folderFilter = folder; folderMenu = false })
+                            }
                         }
                     }
                 }
@@ -313,6 +339,12 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
             onDismiss = { showSleepTimer = false },
             onStart = { millis -> sleepTimerMillis = millis; showSleepTimer = false }
         )
+    }
+    if (showSpeedDialog) {
+        MediaPlayerSpeedDialog(onDismiss = { showSpeedDialog = false }, onSelect = { speed ->
+            player.setPlaybackSpeed(speed)
+            showSpeedDialog = false
+        })
     }
     if (showPlaylistDialog) {
         AlertDialog(onDismissRequest = { showPlaylistDialog = false }, title = { Text("Yeni çalma listesi") },
