@@ -124,6 +124,10 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
     var recent by remember { mutableStateOf(prefs.getString("recent", "")?.split("|")?.filter { it.isNotBlank() } ?: emptyList()) }
     var fullscreen by remember { mutableStateOf(false) }
+    var toolsMenu by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
+    var sleepTimerMillis by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     val player = remember { ExoPlayer.Builder(context).build() }
@@ -172,6 +176,10 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
         prefs.edit().putStringSet("favorites", favorites).apply()
     }
     LaunchedEffect(hasPermission) { if (hasPermission) scanLibrary() }
+    MediaPlayerSleepTimer(durationMillis = sleepTimerMillis) {
+        player.pause()
+        sleepTimerMillis = 0L
+    }
     LaunchedEffect(player, current) {
         while (true) {
             position = player.currentPosition.coerceAtLeast(0L)
@@ -207,6 +215,13 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                     Column(Modifier.weight(1f)) {
                         Text("MEDIA PLAYER", color = Color(0xFFAAA6C4), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                         Text("Kitaplığım", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box {
+                        IconButton(onClick = { toolsMenu = true }) { Icon(Icons.Default.MoreVert, "Araçlar") }
+                        DropdownMenu(expanded = toolsMenu, onDismissRequest = { toolsMenu = false }) {
+                            DropdownMenuItem(text = { Text("Uyku zamanlayıcısı") }, onClick = { toolsMenu = false; showSleepTimer = true })
+                            DropdownMenuItem(text = { Text("Ekolayzır") }, onClick = { toolsMenu = false; showEqualizer = true })
+                        }
                     }
                     IconButton(onClick = { if (hasPermission) scanLibrary() else onRequestPermission() }) { Icon(Icons.Default.Refresh, "Yenile") }
                 }
@@ -289,6 +304,15 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                 AdBanner()
             }
         }
+    }
+    if (showEqualizer) {
+        MediaPlayerEqualizerDialog(audioSessionId = player.audioSessionId) { showEqualizer = false }
+    }
+    if (showSleepTimer) {
+        MediaPlayerSleepTimerDialog(
+            onDismiss = { showSleepTimer = false },
+            onStart = { millis -> sleepTimerMillis = millis; showSleepTimer = false }
+        )
     }
     if (showPlaylistDialog) {
         AlertDialog(onDismissRequest = { showPlaylistDialog = false }, title = { Text("Yeni çalma listesi") },
