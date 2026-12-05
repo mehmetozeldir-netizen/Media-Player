@@ -97,3 +97,26 @@ fun MediaPlayerSleepTimer(durationMillis: Long, onFinished: () -> Unit) {
         }
     }
 }
+
+@Composable
+fun MediaPlayerSpeedDialog(onDismiss: () -> Unit, onSelect: (Float) -> Unit) {
+    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Oynatma hızı") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                speeds.chunked(3).forEach { row ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { speed ->
+                            Button(modifier = Modifier.weight(1f), onClick = { onSelect(speed) }) {
+                                Text(speed.toString() + "x")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
+    )
+}
