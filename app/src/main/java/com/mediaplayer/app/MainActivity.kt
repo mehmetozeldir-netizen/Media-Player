@@ -133,7 +133,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     BackHandler(enabled = fullscreen) { fullscreen = false }
     SideEffect {
         activity?.let { host ->
-            host.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            host.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             WindowCompat.setDecorFitsSystemWindows(host.window, !fullscreen)
             val controller = WindowInsetsControllerCompat(host.window, host.window.decorView)
             if (fullscreen) {
@@ -325,7 +325,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                                     Icon(if (item.key in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favori",
                                         tint = if (item.key in favorites) Color(0xFFFF6B91) else Color.LightGray)
                                 }
-                                IconButton(onClick = { play(item) }) { Icon(Icons.Default.PlayArrow, "Oynat") }
+                                IconButton(onClick = { play(item); if (item.isVideo) fullscreen = true }) { Icon(Icons.Default.PlayArrow, "Oynat") }
                             }
                         }
                     }
