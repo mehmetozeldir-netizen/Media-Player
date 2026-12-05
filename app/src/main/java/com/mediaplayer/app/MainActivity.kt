@@ -241,7 +241,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
         Surface(Modifier.fillMaxSize(), color = if (lightTheme) Color(0xFFF4F5FA) else Color(0xFF0B0D16)) {
             if (fullscreen && current?.isVideo == true) {
                 AndroidView(
-                    factory = { ctx -> PlayerView(ctx).apply { player = player; useController = true } },
+                    factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
                     update = { it.player = player },
                     modifier = Modifier.fillMaxSize()
                 )
