@@ -3,10 +3,12 @@ package com.mediaplayer.app
 import android.Manifest
 import android.content.ContentUris
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -19,6 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,6 +116,7 @@ private fun AdBanner() {
 @Composable
 private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Unit = {}) {
     val context = LocalContext.current
+    val activity = context as? ComponentActivity
     val prefs = remember { context.getSharedPreferences("media_player_data", 0) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -124,6 +130,20 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
     var recent by remember { mutableStateOf(prefs.getString("recent", "")?.split("|")?.filter { it.isNotBlank() } ?: emptyList()) }
     var fullscreen by remember { mutableStateOf(false) }
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+    SideEffect {
+        activity?.let { host ->
+            host.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            WindowCompat.setDecorFitsSystemWindows(host.window, !fullscreen)
+            val controller = WindowInsetsControllerCompat(host.window, host.window.decorView)
+            if (fullscreen) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
     var toolsMenu by remember { mutableStateOf(false) }
     var lightTheme by remember { mutableStateOf(prefs.getBoolean("light_theme", false)) }
     var showSpeedDialog by remember { mutableStateOf(false) }
@@ -219,6 +239,13 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
         else darkColorScheme(primary = Color(0xFF9B8CFF), secondary = Color(0xFF55D6BE),
         background = Color(0xFF0B0D16), surface = Color(0xFF171A27), onBackground = Color(0xFFF4F3FA), onSurface = Color(0xFFF4F3FA))) {
         Surface(Modifier.fillMaxSize(), color = if (lightTheme) Color(0xFFF4F5FA) else Color(0xFF0B0D16)) {
+            if (fullscreen && current?.isVideo == true) {
+                AndroidView(
+                    factory = { ctx -> PlayerView(ctx).apply { player = player; useController = true } },
+                    update = { it.player = player },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(22.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,7 +314,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                         items(filtered, key = { it.key }) { item ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(if (lightTheme) Color.White else if (current?.key == item.key) Color(0xFF292544) else Color(0xFF151827))
-                                .clickable { play(item) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                .clickable { play(item); if (item.isVideo) fullscreen = true }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (item.isVideo) Icons.Default.VideoLibrary else Icons.Default.MusicNote, null, tint = Color(0xFFAA9BFF), modifier = Modifier.size(30.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
@@ -323,8 +350,8 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                                 IconButton(onClick = { playAdjacent(-1) }) { Icon(Icons.Default.SkipPrevious, "Önceki parça") }
                                 IconButton(onClick = { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0)) }) { Icon(Icons.Default.Replay10, "10 saniye geri") }
                                 IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) { Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Oynat") }
-                                IconButton(onClick = { player.seekTo(player.currentPosition + 10000) })
-                                IconButton(onClick = { playAdjacent(1) }) { Icon(Icons.Default.SkipNext, "Sonraki parça") } { Icon(Icons.Default.Forward10, "10 saniye ileri") }
+                                IconButton(onClick = { player.seekTo(player.currentPosition + 10000) }) { Icon(Icons.Default.Forward10, "10 saniye ileri") }
+                                IconButton(onClick = { playAdjacent(1) }) { Icon(Icons.Default.SkipNext, "Sonraki parça") }
                             }
                             Slider(value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
                                 onValueChange = { position = it.toLong() }, onValueChangeFinished = { player.seekTo(position) },
@@ -337,6 +364,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                     }
                 }
                 AdBanner()
+            }
             }
         }
     }
