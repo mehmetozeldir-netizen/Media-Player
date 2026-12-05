@@ -281,7 +281,7 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         items(filtered, key = { it.key }) { item ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(if (current?.key == item.key) Color(0xFF292544) else Color(0xFF151827))
+                                .background(if (lightTheme) Color.White else if (current?.key == item.key) Color(0xFF292544) else Color(0xFF151827))
                                 .clickable { play(item) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (item.isVideo) Icons.Default.VideoLibrary else Icons.Default.MusicNote, null, tint = Color(0xFFAA9BFF), modifier = Modifier.size(30.dp))
                                 Spacer(Modifier.width(10.dp))
@@ -307,12 +307,14 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                         AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
                             update = { it.player = player }, modifier = Modifier.fillMaxWidth().height(if (fullscreen) 300.dp else 180.dp))
                     } else {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF24213A)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (lightTheme) Color(0xFFE6E7F1) else Color(0xFF24213A)).padding(horizontal = 10.dp, vertical = 5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(playing.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                                    Text("Şimdi çalıyor", color = Color(0xFFAAA3C7), fontSize = 11.sp)
+                                    Text("Şimdi çalıyor", color = if (lightTheme) Color(0xFF6554C0) else Color(0xFFAAA3C7), fontSize = 11.sp)
                                 }
+                                IconButton(onClick = { player.shuffleModeEnabled = !player.shuffleModeEnabled }) { Icon(Icons.Default.Shuffle, "Karışık çal", tint = if (player.shuffleModeEnabled) Color(0xFF9B8CFF) else LocalContentColor.current) }
+                                IconButton(onClick = { player.repeatMode = if (player.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) androidx.media3.common.Player.REPEAT_MODE_OFF else androidx.media3.common.Player.REPEAT_MODE_ONE }) { Icon(Icons.Default.RepeatOne, "Tekrarla", tint = if (player.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Color(0xFF9B8CFF) else LocalContentColor.current) }
                                 IconButton(onClick = { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0)) }) { Icon(Icons.Default.Replay10, "10 saniye geri") }
                                 IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) { Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Oynat") }
                                 IconButton(onClick = { player.seekTo(player.currentPosition + 10000) }) { Icon(Icons.Default.Forward10, "10 saniye ileri") }
