@@ -207,6 +207,11 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
         "date" -> list.sortedByDescending { it.dateAdded }
         else -> list.sortedBy { it.title.lowercase() }
     } }
+    fun playAdjacent(step: Int) {
+        val index = filtered.indexOfFirst { it.key == current?.key }
+        val target = if (index < 0) null else filtered.getOrNull(index + step)
+        if (target != null) play(target)
+    }
     fun time(ms: Long): String = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
 
     MaterialTheme(colorScheme = if (lightTheme) lightColorScheme(primary = Color(0xFF6554C0), secondary = Color(0xFF087F70),
@@ -315,9 +320,11 @@ private fun MediaPlayerApp(hasPermission: Boolean, onRequestPermission: () -> Un
                                 }
                                 IconButton(onClick = { player.shuffleModeEnabled = !player.shuffleModeEnabled }) { Icon(Icons.Default.Shuffle, "Karışık çal", tint = if (player.shuffleModeEnabled) Color(0xFF9B8CFF) else LocalContentColor.current) }
                                 IconButton(onClick = { player.repeatMode = if (player.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) androidx.media3.common.Player.REPEAT_MODE_OFF else androidx.media3.common.Player.REPEAT_MODE_ONE }) { Icon(Icons.Default.RepeatOne, "Tekrarla", tint = if (player.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Color(0xFF9B8CFF) else LocalContentColor.current) }
+                                IconButton(onClick = { playAdjacent(-1) }) { Icon(Icons.Default.SkipPrevious, "Önceki parça") }
                                 IconButton(onClick = { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0)) }) { Icon(Icons.Default.Replay10, "10 saniye geri") }
                                 IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) { Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Oynat") }
-                                IconButton(onClick = { player.seekTo(player.currentPosition + 10000) }) { Icon(Icons.Default.Forward10, "10 saniye ileri") }
+                                IconButton(onClick = { player.seekTo(player.currentPosition + 10000) })
+                                IconButton(onClick = { playAdjacent(1) }) { Icon(Icons.Default.SkipNext, "Sonraki parça") } { Icon(Icons.Default.Forward10, "10 saniye ileri") }
                             }
                             Slider(value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
                                 onValueChange = { position = it.toLong() }, onValueChangeFinished = { player.seekTo(position) },
