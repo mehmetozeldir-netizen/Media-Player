@@ -13,7 +13,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import android.media.audiofx.Equalizer
-import kotlinx.coroutines.delay
+import android.os.Handler
+import android.os.Looper
 
 /**
  * Optional playback tools kept separate from the existing media-library and
@@ -32,9 +32,8 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun AdvancedPlaybackPanel(player: ExoPlayer) {
-    var playbackSpeed by remember { mutableStateOf(1f) }
-    var sleepMinutes by remember { mutableIntStateOf(0) }
-    var sleepGeneration by remember { mutableIntStateOf(0) }
+    var playbackSpeed by remember(player) { mutableStateOf(player.playbackParameters.speed) }
+    val sleepMinutes = SleepTimerController.activeMinutes
     var equalizerAvailable by remember { mutableStateOf(false) }
     var bandValues by remember { mutableStateOf(List(5) { 0f }) }
 
@@ -47,14 +46,6 @@ internal fun AdvancedPlaybackPanel(player: ExoPlayer) {
     DisposableEffect(equalizer) {
         equalizerAvailable = equalizer != null
         onDispose { runCatching { equalizer?.release() } }
-    }
-
-    LaunchedEffect(sleepMinutes, sleepGeneration) {
-        if (sleepMinutes > 0) {
-            delay(sleepMinutes * 60_000L)
-            player.pause()
-            sleepMinutes = 0
-        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -77,19 +68,13 @@ internal fun AdvancedPlaybackPanel(player: ExoPlayer) {
             listOf(15, 30, 45, 60).forEach { minutes ->
                 FilterChip(
                     selected = sleepMinutes == minutes,
-                    onClick = {
-                        sleepMinutes = minutes
-                        sleepGeneration++
-                    },
+                    onClick = { SleepTimerController.schedule(player, minutes) },
                     label = { Text("$minutes dk") }
                 )
             }
             FilterChip(
                 selected = sleepMinutes == 0,
-                onClick = {
-                    sleepMinutes = 0
-                    sleepGeneration++
-                },
+                onClick = { SleepTimerController.cancel() },
                 label = { Text("Kapalı") }
             )
         }
@@ -136,5 +121,31 @@ internal fun AdvancedPlaybackPanel(player: ExoPlayer) {
         } else {
             Text("Ekolayzır bu cihazda kullanılamıyor; oynatma etkilenmedi.")
         }
+    }
+}
+
+
+private object SleepTimerController {
+    private val handler = Handler(Looper.getMainLooper())
+    private var pendingTask: Runnable? = null
+    var activeMinutes by mutableIntStateOf(0)
+        private set
+
+    fun schedule(player: ExoPlayer, minutes: Int) {
+        pendingTask?.let(handler::removeCallbacks)
+        activeMinutes = minutes
+        val task = Runnable {
+            player.pause()
+            activeMinutes = 0
+            pendingTask = null
+        }
+        pendingTask = task
+        handler.postDelayed(task, minutes * 60_000L)
+    }
+
+    fun cancel() {
+        pendingTask?.let(handler::removeCallbacks)
+        pendingTask = null
+        activeMinutes = 0
     }
 }
