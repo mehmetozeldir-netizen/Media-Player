@@ -12,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -464,8 +466,12 @@ private fun MediaPlayerApp(
                 if (showSettings) {
                     AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("Ayarlar ve uygulama bilgisi") },
                         text = {
-                            Column {
+                            Column(
+                                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())
+                            ) {
                                 Text("Media Player\\nSürüm 1.0.0\\n\\nFavoriler, listeler ve oynatma geçmişi cihazında saklanır.")
+                                Spacer(Modifier.height(12.dp))
+                                AdvancedPlaybackPanel(player)
                                 if (privacyOptionsRequired) {
                                     TextButton(onClick = {
                                         showSettings = false
